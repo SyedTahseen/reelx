@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowUpRight, HardDrive, Loader2, Pencil, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, PageHead, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
+import { Badge, FB, fmt, IG, PageHead, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
 import EditVideoModal from "../components/EditVideoModal.jsx";
 
 const ACTIVE = ["scheduled", "posting"];
@@ -94,9 +94,11 @@ function QueueRow({ p, reload, onEdit }) {
               : p.platforms.includes("facebook") && p.fb_page_name
               ? [{ id: p.fb_page_id || "fb", name: p.fb_page_name }]
               : [];
+            const igTargets = p.ig_targets?.length ? p.ig_targets : [];
             const showYt = ytTargets.length > 1 || (ytTargets.length === 1 && (user.yt_channels?.length || 0) > 1);
             const showFb = fbTargets.length > 1 || (fbTargets.length === 1 && (user.fb_pages?.length || 0) > 1);
-            if (!showYt && !showFb) return null;
+            const showIg = igTargets.length > 1 || (igTargets.length === 1 && (user.ig_accounts?.length || 0) > 1);
+            if (!showYt && !showFb && !showIg) return null;
             return (
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-subtle">
                 {showYt &&
@@ -119,6 +121,16 @@ function QueueRow({ p, reload, onEdit }) {
                       <span className="truncate">{t.name}</span>
                     </span>
                   ))}
+                {showIg &&
+                  igTargets.map((t) => (
+                    <span
+                      key={`ig:${t.id}`}
+                      className="inline-flex max-w-[180px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute"
+                    >
+                      <IG s={11} />
+                      <span className="truncate">{t.username ? `@${t.username}` : t.name}</span>
+                    </span>
+                  ))}
               </div>
             );
           })()}
@@ -129,7 +141,17 @@ function QueueRow({ p, reload, onEdit }) {
                 .filter(([, v]) => v.ok && v.link)
                 .map(([k, v]) => {
                   const base = k.split(":")[0];
-                  const label = v.label || (base === "youtube" ? "YouTube" : base === "facebook" ? "Facebook" : base === "tiktok" ? "TikTok" : base);
+                  const label =
+                    v.label ||
+                    (base === "youtube"
+                      ? "YouTube"
+                      : base === "facebook"
+                      ? "Facebook"
+                      : base === "instagram"
+                      ? "Instagram"
+                      : base === "tiktok"
+                      ? "TikTok"
+                      : base);
                   return (
                     <a
                       key={k}
@@ -150,7 +172,17 @@ function QueueRow({ p, reload, onEdit }) {
             .filter(([, v]) => !v.ok && v.error)
             .map(([k, v]) => {
               const base = k.split(":")[0];
-              const label = v.label || (base === "youtube" ? "YouTube" : base === "facebook" ? "Facebook" : base === "tiktok" ? "TikTok" : base);
+              const label =
+                v.label ||
+                (base === "youtube"
+                  ? "YouTube"
+                  : base === "facebook"
+                  ? "Facebook"
+                  : base === "instagram"
+                  ? "Instagram"
+                  : base === "tiktok"
+                  ? "TikTok"
+                  : base);
               return (
                 <div key={k} className="mt-2 break-words text-xs text-bad">
                   <span className="font-medium">{label}:</span> {v.error}
@@ -262,9 +294,11 @@ export default function Dashboard() {
     };
   }, [posts]);
 
-  const noAccounts = !user.youtube && !user.facebook && !user.tiktok;
+  const noAccounts = !user.youtube && !user.facebook && !user.instagram && !user.tiktok;
   const yt = user.yt_channel;
   const fb = user.fb_page;
+  const igAccounts = user.ig_accounts || [];
+  const ig = igAccounts[0] || null;
   const tt = user.tiktok_profile;
 
   const tabs = [
@@ -290,7 +324,7 @@ export default function Dashboard() {
       {noAccounts && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3.5 sm:px-5">
           <p className="text-sm text-mute">
-            Connect your YouTube channel, Facebook Page, or TikTok account before scheduling your first video.
+            Connect your YouTube channel, Facebook Page, Instagram account, or TikTok account before scheduling your first video.
           </p>
           <Link to="/accounts" className="text-sm font-medium text-ink underline underline-offset-4 hover:opacity-80">
             Connect accounts
@@ -553,6 +587,59 @@ export default function Dashboard() {
                   <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
                 ) : (
                   <a href="/connect/facebook" className="btn-ghost btn-sm shrink-0">
+                    Connect
+                  </a>
+                )}
+              </div>
+
+              {/* Instagram Row */}
+              <div className="flex items-center gap-3 px-5 py-3.5">
+                {user.instagram && igAccounts.length <= 1 && ig?.avatar ? (
+                  <img
+                    src={ig.avatar}
+                    alt={ig.name || ig.username || "Instagram"}
+                    referrerPolicy="no-referrer"
+                    className="h-8 w-8 shrink-0 rounded-full border border-line object-cover"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-bg">
+                    <IG s={15} />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium text-ink">
+                      {user.instagram
+                        ? igAccounts.length > 1
+                          ? "Instagram"
+                          : ig?.username
+                          ? `@${ig.username}`
+                          : ig?.name || "Instagram"
+                        : "Instagram"}
+                    </span>
+                    {igAccounts.length > 1 && (
+                      <span className="shrink-0 rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-[10px] text-mute">
+                        {igAccounts.length} accounts
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-xs text-mute">
+                    {user.instagram
+                      ? igAccounts.length > 1
+                        ? igAccounts.map((a) => (a.username ? `@${a.username}` : a.name)).join(", ")
+                        : [
+                            ig?.followers != null ? `${fmtCompact(ig.followers)} followers` : null,
+                            ig?.page_name ? `via ${ig.page_name}` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "Reels connected"
+                      : "Not connected"}
+                  </div>
+                </div>
+                {user.instagram ? (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
+                ) : (
+                  <a href="/connect/instagram" className="btn-ghost btn-sm shrink-0">
                     Connect
                   </a>
                 )}

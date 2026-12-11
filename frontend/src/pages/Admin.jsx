@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, Logo, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
+import { Badge, FB, fmt, IG, Logo, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
 
 function ModalFrame({ title, subtitle, onClose, children }) {
   useEffect(() => {
@@ -250,7 +250,14 @@ function UserRow({ u, onRefresh, onResetPassword }) {
   };
 
   const handleDisconnect = async (platform) => {
-    const label = platform === "youtube" ? "YouTube" : platform === "facebook" ? "Facebook" : "TikTok";
+    const label =
+      platform === "youtube"
+        ? "YouTube"
+        : platform === "facebook"
+        ? "Facebook"
+        : platform === "instagram"
+        ? "Instagram"
+        : "TikTok";
     const ok = await confirm({
       title: `Disconnect ${label} for ${u.username}?`,
       message: `Their ${label} tokens will be cleared immediately.`,
@@ -279,8 +286,13 @@ function UserRow({ u, onRefresh, onResetPassword }) {
   const counts = u.post_counts || { total: 0, scheduled: 0, done: 0, failed: 0 };
   const ytExtra = Math.max(0, (u.yt_channels?.length || 0) - 1);
   const fbExtra = Math.max(0, (u.fb_pages?.length || 0) - 1);
+  const igExtra = Math.max(0, (u.ig_accounts?.length || 0) - 1);
+  const firstIg = u.ig_accounts?.[0];
   const ytTitle = (u.yt_channel?.title || "YouTube connected") + (ytExtra ? ` (+${ytExtra})` : "");
   const fbTitle = (u.fb_page?.name || u.fb_page_name || "Facebook Page connected") + (fbExtra ? ` (+${fbExtra})` : "");
+  const igTitle =
+    (firstIg?.username ? `@${firstIg.username}` : firstIg?.name || "Instagram connected") +
+    (igExtra ? ` (+${igExtra})` : "");
   const ttTitle = u.tiktok_profile?.username || u.tiktok_profile?.display_name || "TikTok connected";
 
   return (
@@ -317,7 +329,7 @@ function UserRow({ u, onRefresh, onResetPassword }) {
           </span>
         </div>
 
-        {(u.youtube || u.facebook || u.tiktok) && (
+        {(u.youtube || u.facebook || u.instagram || u.tiktok) && (
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {u.youtube && (
               <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-bg px-2 py-1 text-xs text-mute">
@@ -352,6 +364,26 @@ function UserRow({ u, onRefresh, onResetPassword }) {
                   className="ml-0.5 rounded p-0.5 text-subtle transition-colors hover:text-bad"
                 >
                   {busy === "dc:facebook" ? (
+                    <Loader2 size={11} className="animate-spin" />
+                  ) : (
+                    <Unlink size={11} />
+                  )}
+                </button>
+              </span>
+            )}
+            {u.instagram && (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-bg px-2 py-1 text-xs text-mute">
+                <IG s={13} />
+                <span className="max-w-[180px] truncate text-ink/90">{igTitle}</span>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => handleDisconnect("instagram")}
+                  title={`Disconnect Instagram for ${u.username}`}
+                  aria-label={`Disconnect Instagram for ${u.username}`}
+                  className="ml-0.5 rounded p-0.5 text-subtle transition-colors hover:text-bad"
+                >
+                  {busy === "dc:instagram" ? (
                     <Loader2 size={11} className="animate-spin" />
                   ) : (
                     <Unlink size={11} />
@@ -507,7 +539,7 @@ function AdminPostRow({ p, onRefresh }) {
             )}
           </div>
 
-          {((p.yt_targets?.length || 0) > 1 || (p.fb_targets?.length || 0) > 1) && (
+          {((p.yt_targets?.length || 0) > 1 || (p.fb_targets?.length || 0) > 1 || (p.ig_targets?.length || 0) > 1) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-subtle">
               {(p.yt_targets || []).map((t) => (
                 <span
@@ -527,6 +559,15 @@ function AdminPostRow({ p, onRefresh }) {
                   <span className="truncate">{t.name}</span>
                 </span>
               ))}
+              {(p.ig_targets || []).map((t) => (
+                <span
+                  key={`ig:${t.id}`}
+                  className="inline-flex max-w-[180px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute"
+                >
+                  <IG s={11} />
+                  <span className="truncate">{t.username ? `@${t.username}` : t.name}</span>
+                </span>
+              ))}
             </div>
           )}
 
@@ -536,7 +577,17 @@ function AdminPostRow({ p, onRefresh }) {
                 .filter(([, v]) => v.ok && v.link)
                 .map(([k, v]) => {
                   const base = k.split(":")[0];
-                  const label = v.label || (base === "youtube" ? "YouTube" : base === "facebook" ? "Facebook" : base === "tiktok" ? "TikTok" : base);
+                  const label =
+                    v.label ||
+                    (base === "youtube"
+                      ? "YouTube"
+                      : base === "facebook"
+                      ? "Facebook"
+                      : base === "instagram"
+                      ? "Instagram"
+                      : base === "tiktok"
+                      ? "TikTok"
+                      : base);
                   return (
                     <a
                       key={k}
@@ -557,7 +608,17 @@ function AdminPostRow({ p, onRefresh }) {
             .filter(([, v]) => !v.ok && v.error)
             .map(([k, v]) => {
               const base = k.split(":")[0];
-              const label = v.label || (base === "youtube" ? "YouTube" : base === "facebook" ? "Facebook" : base === "tiktok" ? "TikTok" : base);
+              const label =
+                v.label ||
+                (base === "youtube"
+                  ? "YouTube"
+                  : base === "facebook"
+                  ? "Facebook"
+                  : base === "instagram"
+                  ? "Instagram"
+                  : base === "tiktok"
+                  ? "TikTok"
+                  : base);
               return (
                 <div key={k} className="mt-2 break-words text-xs text-bad">
                   <span className="font-medium">{label}:</span> {v.error}
@@ -663,6 +724,7 @@ export default function Admin() {
     suspended_users: 0,
     connected_youtube: 0,
     connected_facebook: 0,
+    connected_instagram: 0,
     connected_tiktok: 0,
     total_posts: 0,
     scheduled_posts: 0,
@@ -685,6 +747,9 @@ export default function Admin() {
         (u.yt_channels || []).some((c) => (c.title || "").toLowerCase().includes(q)) ||
         (u.fb_page?.name || u.fb_page_name || "").toLowerCase().includes(q) ||
         (u.fb_pages || []).some((p) => (p.name || "").toLowerCase().includes(q)) ||
+        (u.ig_accounts || []).some(
+          (a) => (a.username || "").toLowerCase().includes(q) || (a.name || "").toLowerCase().includes(q)
+        ) ||
         (u.tiktok_profile?.username || u.tiktok_profile?.display_name || "").toLowerCase().includes(q)
     );
   }, [usersList, userFilter, query]);
@@ -926,6 +991,10 @@ export default function Admin() {
               <span className="inline-flex items-center gap-1.5">
                 <FB s={13} />
                 <span className="font-mono">{stats.connected_facebook}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <IG s={13} />
+                <span className="font-mono">{stats.connected_instagram || 0}</span>
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <TT s={13} />

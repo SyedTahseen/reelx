@@ -47,6 +47,24 @@ export const FB = ({ s = 16 }) => (
   </svg>
 );
 
+export const IG = ({ s = 16 }) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" aria-label="Instagram" className="shrink-0">
+    <defs>
+      <linearGradient id="ig-brand-grad" x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="#feda75" />
+        <stop offset="30%" stopColor="#fa7e1e" />
+        <stop offset="60%" stopColor="#d62976" />
+        <stop offset="85%" stopColor="#962fbf" />
+        <stop offset="100%" stopColor="#4f5bd5" />
+      </linearGradient>
+    </defs>
+    <rect width="24" height="24" rx="6" fill="url(#ig-brand-grad)" />
+    <rect x="4.6" y="4.6" width="14.8" height="14.8" rx="4.2" fill="none" stroke="#fff" strokeWidth="1.9" />
+    <circle cx="12" cy="12" r="3.4" fill="none" stroke="#fff" strokeWidth="1.9" />
+    <circle cx="16.3" cy="7.7" r="1.15" fill="#fff" />
+  </svg>
+);
+
 export const TT = ({ s = 16 }) => (
   <svg width={s} height={s} viewBox="0 0 24 24" aria-label="TikTok" className="shrink-0">
     <rect width="24" height="24" rx="6" fill="#090a0c" />
@@ -117,6 +135,12 @@ export function Plats({ p = [], showLabels = false }) {
         <span className="inline-flex items-center gap-1.5 text-xs text-mute">
           <FB s={14} />
           {showLabels && <span>Facebook</span>}
+        </span>
+      )}
+      {p.includes("instagram") && (
+        <span className="inline-flex items-center gap-1.5 text-xs text-mute">
+          <IG s={14} />
+          {showLabels && <span>Instagram</span>}
         </span>
       )}
       {p.includes("tiktok") && (

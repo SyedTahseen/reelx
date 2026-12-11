@@ -284,27 +284,55 @@ export default function Calendar() {
                       <div className="mt-2.5 flex flex-wrap gap-3">
                         {entries
                           .filter(([, v]) => v.ok && v.link)
-                          .map(([k, v]) => (
-                            <a
-                              key={k}
-                              href={v.link}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-xs font-medium capitalize text-accent hover:opacity-80"
-                            >
-                              {k} <ArrowUpRight size={11} />
-                            </a>
-                          ))}
+                          .map(([k, v]) => {
+                            const base = k.split(":")[0];
+                            const label =
+                              v.label ||
+                              (base === "youtube"
+                                ? "YouTube"
+                                : base === "facebook"
+                                ? "Facebook"
+                                : base === "instagram"
+                                ? "Instagram"
+                                : base === "tiktok"
+                                ? "TikTok"
+                                : base);
+                            return (
+                              <a
+                                key={k}
+                                href={v.link}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:opacity-80"
+                              >
+                                {label} <ArrowUpRight size={11} />
+                              </a>
+                            );
+                          })}
                       </div>
                     )}
 
                     {entries
                       .filter(([, v]) => !v.ok && v.error)
-                      .map(([k, v]) => (
-                        <div key={k} className="mt-2 break-words text-xs text-bad">
-                          <span className="font-medium capitalize">{k}:</span> {v.error}
-                        </div>
-                      ))}
+                      .map(([k, v]) => {
+                        const base = k.split(":")[0];
+                        const label =
+                          v.label ||
+                          (base === "youtube"
+                            ? "YouTube"
+                            : base === "facebook"
+                            ? "Facebook"
+                            : base === "instagram"
+                            ? "Instagram"
+                            : base === "tiktok"
+                            ? "TikTok"
+                            : base);
+                        return (
+                          <div key={k} className="mt-2 break-words text-xs text-bad">
+                            <span className="font-medium">{label}:</span> {v.error}
+                          </div>
+                        );
+                      })}
                   </div>
                 );
               })

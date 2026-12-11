@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, Check, FileVideo, HardDrive, Loader2, Trash2, Upload } from "lucide-react";
 import { createPost } from "../api.js";
 import { useApp } from "../ctx.js";
-import { FB, PageHead, Play, TT, YT } from "../ui.jsx";
+import { FB, IG, PageHead, Play, TT, YT } from "../ui.jsx";
 import DrivePicker from "../components/DrivePicker.jsx";
 
 const p2 = (n) => String(n).padStart(2, "0");
@@ -89,7 +89,8 @@ export default function NewVideo() {
     () => (user.fb_pages?.length ? user.fb_pages : user.fb_page ? [user.fb_page] : []),
     [user.fb_pages, user.fb_page]
   );
-  const totalDestinations = ytChannels.length + fbPages.length + (user.tiktok ? 1 : 0);
+  const igAccounts = useMemo(() => user.ig_accounts || [], [user.ig_accounts]);
+  const totalDestinations = ytChannels.length + fbPages.length + igAccounts.length + (user.tiktok ? 1 : 0);
 
   const [selectedYtIds, setSelectedYtIds] = useState(() =>
     totalDestinations === 1 && ytChannels.length === 1 ? [ytChannels[0].id] : []
@@ -97,6 +98,10 @@ export default function NewVideo() {
   const [selectedFbIds, setSelectedFbIds] = useState(() =>
     totalDestinations === 1 && fbPages.length === 1 ? [fbPages[0].id] : []
   );
+  const [selectedIgIds, setSelectedIgIds] = useState(() =>
+    totalDestinations === 1 && igAccounts.length === 1 ? [igAccounts[0].id] : []
+  );
+  const [igShareToFeed, setIgShareToFeed] = useState(true);
   const [tiktokOn, setTiktokOn] = useState(() => totalDestinations === 1 && Boolean(user.tiktok));
   const [tiktokPrivacy, setTiktokPrivacy] = useState("PUBLIC_TO_EVERYONE");
   const [pct, setPct] = useState(null);
@@ -110,6 +115,10 @@ export default function NewVideo() {
   const selectedFbs = useMemo(
     () => fbPages.filter((p) => selectedFbIds.includes(p.id)),
     [fbPages, selectedFbIds]
+  );
+  const selectedIgs = useMemo(
+    () => igAccounts.filter((a) => selectedIgIds.includes(a.id)),
+    [igAccounts, selectedIgIds]
   );
 
   useEffect(() => {
@@ -128,6 +137,8 @@ export default function NewVideo() {
     setSelectedYtIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const toggleFbId = (id) =>
     setSelectedFbIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleIgId = (id) =>
+    setSelectedIgIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const when = new Date(`${f.date}T${f.time}`);
   const valid = !Number.isNaN(when.getTime());
@@ -176,12 +187,13 @@ export default function NewVideo() {
     const platforms = [];
     if (selectedYts.length > 0) platforms.push("youtube");
     if (selectedFbs.length > 0) platforms.push("facebook");
+    if (selectedIgs.length > 0) platforms.push("instagram");
     if (tiktokOn) platforms.push("tiktok");
 
     if (sourceMode === "upload" && !file) return setErr("Choose a video file to upload.");
     if (sourceMode === "drive" && !driveFile) return setErr("Select a video from Google Drive.");
     if (!f.title.trim()) return setErr("Add a title for your video.");
-    if (!platforms.length) return setErr("Pick at least one destination channel or Page.");
+    if (!platforms.length) return setErr("Pick at least one destination channel, Page, or account.");
     if (!valid) return setErr("Pick a valid publish date and time.");
 
     const fd = new FormData();
@@ -195,6 +207,10 @@ export default function NewVideo() {
     platforms.forEach((p) => fd.append("platforms", p));
     selectedYts.forEach((c) => fd.append("yt_channel_ids", c.id));
     selectedFbs.forEach((p) => fd.append("fb_page_ids", p.id));
+    selectedIgs.forEach((a) => fd.append("ig_account_ids", a.id));
+    if (selectedIgs.length > 0) {
+      fd.append("ig_share_to_feed", igShareToFeed ? "true" : "false");
+    }
     if (tiktokOn) {
       fd.append("tiktok_privacy", tiktokPrivacy);
     }
@@ -218,7 +234,7 @@ export default function NewVideo() {
   const fileSizeMb = file ? file.size / 1048576 : 0;
   const uploadedMb = pct !== null && file ? fileSizeMb * pct : 0;
   const fileExt = file ? file.name.split(".").pop()?.toUpperCase() : "";
-  const selectedTotal = selectedYts.length + selectedFbs.length + (tiktokOn ? 1 : 0);
+  const selectedTotal = selectedYts.length + selectedFbs.length + selectedIgs.length + (tiktokOn ? 1 : 0);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const activeDuration = sourceMode === "upload" ? duration : driveFile?.duration_sec || null;
 
@@ -307,6 +323,14 @@ export default function NewVideo() {
                   <span key={`fb:${p.id}`} className="inline-flex max-w-[160px] items-center gap-1.5 text-ink">
                     <FB s={13} />
                     <span className="truncate">{fbPages.length > 1 ? p.name : "Facebook"}</span>
+                  </span>
+                ))}
+                {selectedIgs.map((a) => (
+                  <span key={`ig:${a.id}`} className="inline-flex max-w-[160px] items-center gap-1.5 text-ink">
+                    <IG s={13} />
+                    <span className="truncate">
+                      {igAccounts.length > 1 ? (a.username ? `@${a.username}` : a.name) : "Instagram"}
+                    </span>
                   </span>
                 ))}
                 {tiktokOn && (
@@ -497,7 +521,7 @@ export default function NewVideo() {
                 <span className="lbl mb-0">
                   Post to*{selectedTotal > 0 ? ` (${selectedTotal} selected)` : ""}
                 </span>
-                {!(user.youtube && user.facebook && user.tiktok) && (
+                {!(user.youtube && user.facebook && user.instagram && user.tiktok) && (
                   <Link to="/accounts" className="text-xs font-medium text-[#0f1014] underline underline-offset-2">
                     Connect accounts
                   </Link>
@@ -657,50 +681,168 @@ export default function NewVideo() {
                   </div>
                 )}
 
-                {/* Single-item / unconnected platform toggles */}
-                {(ytChannels.length <= 1 || fbPages.length <= 1 || true) && (
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {ytChannels.length <= 1 && (
-                      <PlatformToggle
-                        k="youtube"
-                        label="YouTube"
-                        sub={user.youtube ? ytChannels[0]?.title || "Connected" : "Not connected"}
-                        icon={<YT s={15} />}
-                        on={user.youtube}
-                        selected={ytChannels.length === 1 && selectedYtIds.includes(ytChannels[0].id)}
-                        onToggle={() => ytChannels[0] && toggleYtId(ytChannels[0].id)}
-                        busy={busy}
-                      />
-                    )}
-                    {fbPages.length <= 1 && (
-                      <PlatformToggle
-                        k="facebook"
-                        label="Facebook Page"
-                        sub={user.facebook ? fbPages[0]?.name || user.fb_page_name || "Connected" : "Not connected"}
-                        icon={<FB s={16} />}
-                        on={user.facebook}
-                        selected={fbPages.length === 1 && selectedFbIds.includes(fbPages[0].id)}
-                        onToggle={() => fbPages[0] && toggleFbId(fbPages[0].id)}
-                        busy={busy}
-                      />
-                    )}
-                    <PlatformToggle
-                      k="tiktok"
-                      label="TikTok"
-                      sub={
-                        user.tiktok
-                          ? user.tiktok_profile?.username || user.tiktok_profile?.display_name || "Connected"
-                          : "Not connected"
-                      }
-                      icon={<TT s={16} />}
-                      on={user.tiktok}
-                      selected={tiktokOn}
-                      onToggle={() => setTiktokOn((v) => !v)}
-                      busy={busy}
-                    />
+                {/* Multi-account Instagram selector */}
+                {igAccounts.length > 1 && (
+                  <div className="rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0f1014]">
+                        <IG s={14} />
+                        Instagram accounts
+                        {selectedIgs.length > 0 && (
+                          <span className="font-mono text-[11px] text-[#666c78]">
+                            ({selectedIgs.length}/{igAccounts.length})
+                          </span>
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          setSelectedIgIds(
+                            selectedIgs.length === igAccounts.length ? [] : igAccounts.map((a) => a.id)
+                          )
+                        }
+                        className="text-[11px] font-medium text-[#4b5563] underline underline-offset-2 hover:text-[#0f1014]"
+                      >
+                        {selectedIgs.length === igAccounts.length ? "Clear" : "Select all"}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {igAccounts.map((acct) => {
+                        const checked = selectedIgIds.includes(acct.id);
+                        return (
+                          <button
+                            key={acct.id}
+                            type="button"
+                            disabled={busy}
+                            onClick={() => toggleIgId(acct.id)}
+                            aria-pressed={checked}
+                            className={`flex min-w-0 items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-colors duration-150 ${
+                              checked
+                                ? "border-[#0f1014] bg-white"
+                                : "border-[#d7dbe3] bg-white/70 hover:border-[#9aa1ae]"
+                            }`}
+                          >
+                            {acct.avatar ? (
+                              <img
+                                src={acct.avatar}
+                                alt={acct.username || acct.name}
+                                referrerPolicy="no-referrer"
+                                className="h-6 w-6 shrink-0 rounded-full border border-[#e5e7eb] object-cover"
+                              />
+                            ) : (
+                              <span className="shrink-0">
+                                <IG s={15} />
+                              </span>
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-[#0f1014]">
+                                {acct.username ? `@${acct.username}` : acct.name}
+                              </span>
+                              {acct.page_name && (
+                                <span className="block truncate text-[10px] text-[#666c78]">
+                                  via {acct.page_name}
+                                </span>
+                              )}
+                            </span>
+                            <span
+                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
+                                checked
+                                  ? "border-[#0f1014] bg-[#0f1014] text-white"
+                                  : "border-[#c4cad4] bg-white text-transparent"
+                              }`}
+                            >
+                              <Check size={11} strokeWidth={3} />
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
+
+                {/* Single-item / unconnected platform toggles */}
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {ytChannels.length <= 1 && (
+                    <PlatformToggle
+                      k="youtube"
+                      label="YouTube"
+                      sub={user.youtube ? ytChannels[0]?.title || "Connected" : "Not connected"}
+                      icon={<YT s={15} />}
+                      on={user.youtube}
+                      selected={ytChannels.length === 1 && selectedYtIds.includes(ytChannels[0].id)}
+                      onToggle={() => ytChannels[0] && toggleYtId(ytChannels[0].id)}
+                      busy={busy}
+                    />
+                  )}
+                  {fbPages.length <= 1 && (
+                    <PlatformToggle
+                      k="facebook"
+                      label="Facebook Page"
+                      sub={user.facebook ? fbPages[0]?.name || user.fb_page_name || "Connected" : "Not connected"}
+                      icon={<FB s={16} />}
+                      on={user.facebook}
+                      selected={fbPages.length === 1 && selectedFbIds.includes(fbPages[0].id)}
+                      onToggle={() => fbPages[0] && toggleFbId(fbPages[0].id)}
+                      busy={busy}
+                    />
+                  )}
+                  {igAccounts.length <= 1 && (
+                    <PlatformToggle
+                      k="instagram"
+                      label="Instagram Reels"
+                      sub={
+                        user.instagram
+                          ? igAccounts[0]?.username
+                            ? `@${igAccounts[0].username}`
+                            : igAccounts[0]?.name || "Connected"
+                          : "Not connected"
+                      }
+                      icon={<IG s={16} />}
+                      on={user.instagram}
+                      selected={igAccounts.length === 1 && selectedIgIds.includes(igAccounts[0].id)}
+                      onToggle={() => igAccounts[0] && toggleIgId(igAccounts[0].id)}
+                      busy={busy}
+                    />
+                  )}
+                  <PlatformToggle
+                    k="tiktok"
+                    label="TikTok"
+                    sub={
+                      user.tiktok
+                        ? user.tiktok_profile?.username || user.tiktok_profile?.display_name || "Connected"
+                        : "Not connected"
+                    }
+                    icon={<TT s={16} />}
+                    on={user.tiktok}
+                    selected={tiktokOn}
+                    onToggle={() => setTiktokOn((v) => !v)}
+                    busy={busy}
+                  />
+                </div>
               </div>
+
+              {selectedIgs.length > 0 && (
+                <div className="mt-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] px-3 py-2.5">
+                  <label className="flex cursor-pointer items-center justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-[#0f1014]">
+                        Share Reel to main Instagram grid
+                      </span>
+                      <span className="block text-[11px] text-[#666c78]">
+                        Uncheck to publish to the Reels tab only.
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={igShareToFeed}
+                      disabled={busy}
+                      onChange={(e) => setIgShareToFeed(e.target.checked)}
+                      className="h-4 w-4 rounded border-[#c4cad4] accent-[#0f1014]"
+                    />
+                  </label>
+                </div>
+              )}
 
               {tiktokOn && (
                 <div className="mt-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">

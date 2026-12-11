@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, Check, FileVideo, HardDrive, Loader2, Trash2, Upload, X } from "lucide-react";
 import { api, updatePostForm } from "../api.js";
 import { useApp } from "../ctx.js";
-import { FB, TT, YT } from "../ui.jsx";
+import { FB, IG, TT, YT } from "../ui.jsx";
 import DrivePicker from "./DrivePicker.jsx";
 
 const p2 = (n) => String(n).padStart(2, "0");
@@ -25,8 +25,10 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
   const [time, setTime] = useState(() => toLocalTime(initialWhen));
   const ytChannels = user.yt_channels?.length ? user.yt_channels : user.yt_channel ? [user.yt_channel] : [];
   const fbPages = user.fb_pages?.length ? user.fb_pages : user.fb_page ? [user.fb_page] : [];
+  const igAccounts = user.ig_accounts || [];
   const validYtIds = new Set(ytChannels.map((c) => c.id));
   const validFbIds = new Set(fbPages.map((p) => p.id));
+  const validIgIds = new Set(igAccounts.map((a) => a.id));
 
   const [selectedYtIds, setSelectedYtIds] = useState(() => {
     if (post.yt_targets?.length) return post.yt_targets.map((t) => t.id).filter((id) => validYtIds.has(id));
@@ -40,6 +42,14 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
     if ((post.platforms || []).includes("facebook") && fbPages[0]) return [fbPages[0].id];
     return [];
   });
+  const [selectedIgIds, setSelectedIgIds] = useState(() => {
+    if (post.ig_targets?.length) return post.ig_targets.map((t) => t.id).filter((id) => validIgIds.has(id));
+    if ((post.platforms || []).includes("instagram") && igAccounts[0]) return [igAccounts[0].id];
+    return [];
+  });
+  const [igShareToFeed, setIgShareToFeed] = useState(() =>
+    post.ig_share_to_feed === undefined ? true : Boolean(post.ig_share_to_feed)
+  );
   const [tiktokOn, setTiktokOn] = useState(() => (post.platforms || []).includes("tiktok"));
   const [tiktokPrivacy, setTiktokPrivacy] = useState(post.tiktok_privacy || "PUBLIC_TO_EVERYONE");
 
@@ -47,7 +57,9 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
     setSelectedYtIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const toggleFbId = (id) =>
     setSelectedFbIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  const selectedTotal = selectedYtIds.length + selectedFbIds.length + (tiktokOn ? 1 : 0);
+  const toggleIgId = (id) =>
+    setSelectedIgIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const selectedTotal = selectedYtIds.length + selectedFbIds.length + selectedIgIds.length + (tiktokOn ? 1 : 0);
 
   const [replaceMode, setReplaceMode] = useState("keep"); // "keep" | "upload" | "drive"
   const [file, setFile] = useState(null);
@@ -97,11 +109,12 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
     const platforms = [];
     if (selectedYtIds.length > 0) platforms.push("youtube");
     if (selectedFbIds.length > 0) platforms.push("facebook");
+    if (selectedIgIds.length > 0) platforms.push("instagram");
     if (tiktokOn) platforms.push("tiktok");
     const when = new Date(`${date}T${time}`);
 
     if (!title.trim()) return setErr("Add a title.");
-    if (!platforms.length) return setErr("Pick at least one destination channel or Page.");
+    if (!platforms.length) return setErr("Pick at least one destination channel, Page, or account.");
     if (Number.isNaN(when.getTime())) return setErr("Pick a valid date and time.");
     if (replaceMode === "upload" && !file) return setErr("Choose a replacement video file or switch back to Keep current.");
     if (replaceMode === "drive" && !driveFile) return setErr("Select a Google Drive video or switch back to Keep current.");
@@ -115,6 +128,8 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
         platforms.forEach((p) => fd.append("platforms", p));
         selectedYtIds.forEach((id) => fd.append("yt_channel_ids", id));
         selectedFbIds.forEach((id) => fd.append("fb_page_ids", id));
+        selectedIgIds.forEach((id) => fd.append("ig_account_ids", id));
+        if (selectedIgIds.length > 0) fd.append("ig_share_to_feed", igShareToFeed ? "true" : "false");
         if (tiktokOn) fd.append("tiktok_privacy", tiktokPrivacy);
         fd.append("publish_at_utc", when.toISOString());
         fd.append("video", file);
@@ -127,8 +142,12 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
           platforms,
           yt_channel_ids: selectedYtIds,
           fb_page_ids: selectedFbIds,
+          ig_account_ids: selectedIgIds,
           publish_at_utc: when.toISOString(),
         };
+        if (selectedIgIds.length > 0) {
+          payload.ig_share_to_feed = igShareToFeed;
+        }
         if (tiktokOn) {
           payload.tiktok_privacy = tiktokPrivacy;
         }
@@ -370,6 +389,81 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                 </div>
               )}
 
+              {igAccounts.length > 1 && (
+                <div className="rounded-lg border border-line bg-bg p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                      <IG s={14} />
+                      Instagram accounts
+                      {selectedIgIds.length > 0 && (
+                        <span className="font-mono text-[11px] text-mute">
+                          ({selectedIgIds.length}/{igAccounts.length})
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setSelectedIgIds(
+                          selectedIgIds.length === igAccounts.length ? [] : igAccounts.map((a) => a.id)
+                        )
+                      }
+                      className="text-[11px] font-medium text-mute underline underline-offset-2 hover:text-ink"
+                    >
+                      {selectedIgIds.length === igAccounts.length ? "Clear" : "Select all"}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {igAccounts.map((acct) => {
+                      const checked = selectedIgIds.includes(acct.id);
+                      return (
+                        <button
+                          key={acct.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => toggleIgId(acct.id)}
+                          aria-pressed={checked}
+                          className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                            checked
+                              ? "border-ink/60 bg-elev"
+                              : "border-line bg-panel hover:border-subtle"
+                          }`}
+                        >
+                          {acct.avatar ? (
+                            <img
+                              src={acct.avatar}
+                              alt={acct.username || acct.name}
+                              referrerPolicy="no-referrer"
+                              className="h-5 w-5 shrink-0 rounded-full border border-line object-cover"
+                            />
+                          ) : (
+                            <IG s={14} />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-ink">
+                              {acct.username ? `@${acct.username}` : acct.name}
+                            </span>
+                            {acct.page_name && (
+                              <span className="block truncate text-[10px] text-mute">via {acct.page_name}</span>
+                            )}
+                          </span>
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                              checked
+                                ? "border-white bg-white text-[#0c0d0f]"
+                                : "border-line bg-bg text-transparent"
+                            }`}
+                          >
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 {[
                   ...(ytChannels.length <= 1
@@ -395,6 +489,23 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                           on: user.facebook,
                           selected: fbPages.length === 1 && selectedFbIds.includes(fbPages[0].id),
                           toggle: () => fbPages[0] && toggleFbId(fbPages[0].id),
+                        },
+                      ]
+                    : []),
+                  ...(igAccounts.length <= 1
+                    ? [
+                        {
+                          k: "instagram",
+                          label: "Instagram Reels",
+                          sub: user.instagram
+                            ? igAccounts[0]?.username
+                              ? `@${igAccounts[0].username}`
+                              : igAccounts[0]?.name || "Connected"
+                            : "Not connected",
+                          icon: <IG s={16} />,
+                          on: user.instagram,
+                          selected: igAccounts.length === 1 && selectedIgIds.includes(igAccounts[0].id),
+                          toggle: () => igAccounts[0] && toggleIgId(igAccounts[0].id),
                         },
                       ]
                     : []),
@@ -442,6 +553,28 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                 ))}
               </div>
             </div>
+
+            {selectedIgIds.length > 0 && (
+              <div className="mt-3 rounded-lg border border-line bg-bg px-3 py-2.5">
+                <label className="flex cursor-pointer items-center justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block text-xs font-medium text-ink">
+                      Share Reel to main Instagram grid
+                    </span>
+                    <span className="block text-[11px] text-mute">
+                      Uncheck to publish to the Reels tab only.
+                    </span>
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={igShareToFeed}
+                    disabled={busy}
+                    onChange={(e) => setIgShareToFeed(e.target.checked)}
+                    className="h-4 w-4 rounded border-line accent-white"
+                  />
+                </label>
+              </div>
+            )}
 
             {tiktokOn && (
               <div className="mt-3 rounded-lg border border-line bg-bg p-3">

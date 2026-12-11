@@ -6,7 +6,7 @@ import { useApp } from "../ctx.js";
 import { Logo } from "../ui.jsx";
 
 const STEPS = [
-  "Connect your YouTube channel, Facebook Page, and TikTok account once.",
+  "Connect your YouTube channels, Facebook Pages, Instagram, and TikTok once.",
   "Upload a video or import from Google Drive and pick the publish time.",
   "Reelclock publishes automatically and saves the live links.",
 ];
@@ -85,8 +85,8 @@ export default function Auth({ mode }) {
             Post everywhere.
           </h1>
           <p className="mt-5 max-w-sm text-[15px] leading-relaxed text-mute">
-            Queue your videos ahead of time and publish automatically to YouTube, Facebook Pages, and
-            TikTok on your exact schedule.
+            Queue your videos ahead of time and publish automatically to YouTube, Facebook Pages,
+            Instagram Reels, and TikTok on your exact schedule.
           </p>
 
           <div className="mt-7">
@@ -214,11 +214,13 @@ export default function Auth({ mode }) {
         <div className="flex flex-col justify-between gap-4 rounded-xl border border-line bg-panel px-5 py-5 text-xs text-mute sm:flex-row sm:items-center sm:px-6">
           <div>
             <div className="text-sm font-medium text-ink">Reelclock</div>
-            <p className="mt-0.5 text-subtle">Automated video scheduling for YouTube, Facebook Pages, and TikTok.</p>
+            <p className="mt-0.5 text-subtle">
+              Automated video scheduling for YouTube, Facebook Pages, Instagram Reels, and TikTok.
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-subtle">
             <span>YouTube Data API v3</span>
-            <span>Facebook Graph API</span>
+            <span>Meta Graph API</span>
             <span>TikTok Content Posting API</span>
           </div>
         </div>

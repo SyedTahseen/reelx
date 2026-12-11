@@ -42,11 +42,12 @@ GOOGLE_SCOPES = [
 ]
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 YT_READ_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
-FB_API = "v19.0"
+FB_API = "v21.0"
+IG_SCOPES = "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement"
 TIKTOK_API = "https://open.tiktokapis.com/v2"
 TIKTOK_SCOPES = E("TIKTOK_SCOPES", "user.info.basic,video.publish,video.upload")
 TIKTOK_PRIVACY_OPTIONS = ("PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY", "INBOX")
-VALID_PLATFORMS = ("youtube", "facebook", "tiktok")
+VALID_PLATFORMS = ("youtube", "facebook", "instagram", "tiktok")
 EXT_TO_MIME = {
     ".mp4": "video/mp4",
     ".mov": "video/quicktime",
@@ -428,6 +429,101 @@ def fetch_facebook_pages_list(user_token):
         return []
 
 
+def public_ig_account(acct):
+    if not acct:
+        return None
+    username = (acct.get("username") or "").lstrip("@")
+    return {
+        "id": acct.get("id"),
+        "username": username,
+        "name": acct.get("name") or (f"@{username}" if username else "Instagram Account"),
+        "avatar": acct.get("avatar"),
+        "followers": acct.get("followers"),
+        "media_count": acct.get("media_count"),
+        "page_id": acct.get("page_id"),
+        "page_name": acct.get("page_name"),
+        "url": acct.get("url") or (f"https://www.instagram.com/{username}/" if username else None),
+        "synced_at": acct.get("synced_at"),
+    }
+
+
+def user_ig_accounts(u):
+    raw = u.get("ig_accounts") or []
+    return [dict(a) for a in raw if a and a.get("id")]
+
+
+def get_ig_account_entry(u, ig_id=None, strict=False):
+    accts = user_ig_accounts(u)
+    if not accts:
+        return None
+    if ig_id:
+        for a in accts:
+            if a.get("id") == ig_id:
+                return a
+        return None if strict else accts[0]
+    return accts[0]
+
+
+def fetch_instagram_accounts_list(user_token):
+    if not user_token:
+        return []
+    url = f"https://graph.facebook.com/{FB_API}/me/accounts"
+    full_fields = (
+        "id,name,access_token,"
+        "instagram_business_account{id,username,name,profile_picture_url,followers_count,media_count},"
+        "connected_instagram_account{id,username,name,profile_picture_url,followers_count,media_count}"
+    )
+    fallback_fields = (
+        "id,name,access_token,"
+        "instagram_business_account{id,username,name,profile_picture_url}"
+    )
+
+    def _fetch(fields):
+        accounts = []
+        seen = set()
+        next_url = url
+        params = {"fields": fields, "limit": 100, "access_token": user_token}
+        for _ in range(5):
+            r = requests.get(next_url, params=params, timeout=20).json()
+            if "error" in r:
+                return None
+            for page in r.get("data") or []:
+                ig = page.get("instagram_business_account") or page.get("connected_instagram_account")
+                if not ig or not ig.get("id"):
+                    continue
+                ig_id = str(ig["id"])
+                if ig_id in seen:
+                    continue
+                seen.add(ig_id)
+                username = (ig.get("username") or "").lstrip("@")
+                accounts.append({
+                    "id": ig_id,
+                    "username": username,
+                    "name": ig.get("name") or (f"@{username}" if username else "Instagram Account"),
+                    "avatar": ig.get("profile_picture_url"),
+                    "followers": ig.get("followers_count"),
+                    "media_count": ig.get("media_count"),
+                    "page_id": page.get("id"),
+                    "page_name": page.get("name") or "Facebook Page",
+                    "url": f"https://www.instagram.com/{username}/" if username else None,
+                    "access_token": page.get("access_token"),
+                    "synced_at": now_utc(),
+                })
+            next_url = (r.get("paging") or {}).get("next")
+            params = None
+            if not next_url:
+                break
+        return accounts
+
+    try:
+        res = _fetch(full_fields)
+        if res is None:
+            res = _fetch(fallback_fields) or []
+        return res
+    except Exception:
+        return []
+
+
 def tiktok_scopes_of(u):
     tok = u.get("tiktok_token") or {}
     raw = tok.get("scope") or ""
@@ -673,6 +769,8 @@ def user_json(u):
     fb_entries = user_fb_pages(u)
     fb_public = [public_fb_page(p) for p in fb_entries]
     active_fb = get_fb_page_entry(u)
+    ig_entries = user_ig_accounts(u)
+    ig_public = [public_ig_account(a) for a in ig_entries]
     return {
         "id": str(u["_id"]),
         "username": u["username"],
@@ -690,6 +788,8 @@ def user_json(u):
         "fb_page_name": active_fb.get("name") if active_fb else None,
         "fb_page": public_fb_page(active_fb) if active_fb else None,
         "fb_pages": fb_public,
+        "instagram": bool(ig_entries),
+        "ig_accounts": ig_public,
         "tiktok": bool(u.get("tiktok_token")),
         "tiktok_profile": u.get("tiktok_profile"),
     }
@@ -713,9 +813,25 @@ def post_fb_targets(p):
     return []
 
 
+def post_ig_targets(p):
+    raw = p.get("ig_targets")
+    if isinstance(raw, list) and raw:
+        return [
+            {
+                "id": t["id"],
+                "username": (t.get("username") or "").lstrip("@"),
+                "name": t.get("name") or (f"@{t.get('username')}" if t.get("username") else "Instagram"),
+            }
+            for t in raw
+            if isinstance(t, dict) and t.get("id")
+        ]
+    return []
+
+
 def post_json(p, owner_username=None):
     yt_targets = post_yt_targets(p)
     fb_targets = post_fb_targets(p)
+    ig_targets = post_ig_targets(p)
     out = {
         "id": str(p["_id"]),
         "user_id": p.get("user_id"),
@@ -728,8 +844,10 @@ def post_json(p, owner_username=None):
         "source": p.get("source", "upload"),
         "original_name": p.get("original_name") or p.get("filename", ""),
         "tiktok_privacy": p.get("tiktok_privacy", "PUBLIC_TO_EVERYONE"),
+        "ig_share_to_feed": bool(p.get("ig_share_to_feed", True)),
         "yt_targets": yt_targets,
         "fb_targets": fb_targets,
+        "ig_targets": ig_targets,
         "yt_channel_id": yt_targets[0]["id"] if yt_targets else p.get("yt_channel_id"),
         "yt_channel_title": yt_targets[0]["title"] if yt_targets else p.get("yt_channel_title"),
         "fb_page_id": fb_targets[0]["id"] if fb_targets else p.get("fb_page_id"),
@@ -791,6 +909,11 @@ def api_refresh_accounts():
             refreshed_fb.append(updated_pg)
         if changed_fb or not u.get("fb_pages"):
             updates.update(sync_fb_default_fields(refreshed_fb, default_id=u.get("fb_page_id")))
+
+    if u.get("ig_user_token"):
+        fresh_ig = fetch_instagram_accounts_list(u["ig_user_token"])
+        if fresh_ig:
+            updates["ig_accounts"] = fresh_ig
 
     if u.get("tiktok_token"):
         tt = fetch_tiktok_profile(u)
@@ -858,6 +981,8 @@ def api_register():
             "fb_page": None,
             "fb_pages": [],
             "fb_user_token": None,
+            "ig_accounts": [],
+            "ig_user_token": None,
             "tiktok_token": None,
             "tiktok_profile": None,
         })
@@ -893,51 +1018,84 @@ def dedupe_ids(values):
     return out
 
 
-def resolve_post_destinations(u, plats_in, yt_ids_in, fb_ids_in):
+def parse_bool_flag(raw, default=True):
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        return raw
+    s = str(raw).strip().lower()
+    if s in ("false", "0", "no", "off"):
+        return False
+    if s in ("true", "1", "yes", "on"):
+        return True
+    return default
+
+
+def resolve_post_destinations(u, plats_in, yt_ids_in, fb_ids_in, ig_ids_in=None):
     plats = []
     for p in plats_in or []:
         if p in VALID_PLATFORMS and p not in plats:
             plats.append(p)
     yt_ids = dedupe_ids(yt_ids_in)
     fb_ids = dedupe_ids(fb_ids_in)
+    ig_ids = dedupe_ids(ig_ids_in)
 
     if yt_ids and "youtube" not in plats:
         plats.append("youtube")
     if fb_ids and "facebook" not in plats:
         plats.append("facebook")
+    if ig_ids and "instagram" not in plats:
+        plats.append("instagram")
 
     yt_targets = []
     if "youtube" in plats:
         chs = user_yt_channels(u)
         if not chs:
-            return None, None, None, "Connect YouTube first."
+            return None, None, None, None, "Connect YouTube first."
         ch_map = {c["id"]: c for c in chs}
         chosen_ids = yt_ids if yt_ids else [chs[0]["id"]]
         for cid in chosen_ids:
             ch = ch_map.get(cid)
             if not ch:
-                return None, None, None, "One of the selected YouTube channels is not connected."
+                return None, None, None, None, "One of the selected YouTube channels is not connected."
             yt_targets.append({"id": ch["id"], "title": ch.get("title") or "YouTube Channel"})
 
     fb_targets = []
     if "facebook" in plats:
         pages = user_fb_pages(u)
         if not pages:
-            return None, None, None, "Connect Facebook first."
+            return None, None, None, None, "Connect Facebook first."
         pg_map = {pg["id"]: pg for pg in pages}
         chosen_ids = fb_ids if fb_ids else [pages[0]["id"]]
         for pid in chosen_ids:
             pg = pg_map.get(pid)
             if not pg:
-                return None, None, None, "One of the selected Facebook Pages is not connected."
+                return None, None, None, None, "One of the selected Facebook Pages is not connected."
             fb_targets.append({"id": pg["id"], "name": pg.get("name") or "Facebook Page"})
 
+    ig_targets = []
+    if "instagram" in plats:
+        accts = user_ig_accounts(u)
+        if not accts:
+            return None, None, None, None, "Connect Instagram first."
+        ig_map = {a["id"]: a for a in accts}
+        chosen_ids = ig_ids if ig_ids else [accts[0]["id"]]
+        for iid in chosen_ids:
+            acct = ig_map.get(iid)
+            if not acct:
+                return None, None, None, None, "One of the selected Instagram accounts is not connected."
+            ig_targets.append({
+                "id": acct["id"],
+                "username": (acct.get("username") or "").lstrip("@"),
+                "name": acct.get("name") or (f"@{acct.get('username')}" if acct.get("username") else "Instagram"),
+            })
+
     if "tiktok" in plats and not u.get("tiktok_token"):
-        return None, None, None, "Connect TikTok first."
+        return None, None, None, None, "Connect TikTok first."
 
     if not plats:
-        return None, None, None, "Pick at least one destination."
-    return plats, yt_targets, fb_targets, None
+        return None, None, None, None, "Pick at least one destination."
+    return plats, yt_targets, fb_targets, ig_targets, None
 
 
 @app.post("/api/posts")
@@ -952,8 +1110,10 @@ def api_new_post():
     tiktok_privacy = request.form.get("tiktok_privacy", "PUBLIC_TO_EVERYONE").strip()
     if tiktok_privacy not in TIKTOK_PRIVACY_OPTIONS:
         tiktok_privacy = "PUBLIC_TO_EVERYONE"
+    ig_share_to_feed = parse_bool_flag(request.form.get("ig_share_to_feed"), default=True)
     yt_ids_raw = request.form.getlist("yt_channel_ids") or ([request.form.get("yt_channel_id")] if request.form.get("yt_channel_id") else [])
     fb_ids_raw = request.form.getlist("fb_page_ids") or ([request.form.get("fb_page_id")] if request.form.get("fb_page_id") else [])
+    ig_ids_raw = request.form.getlist("ig_account_ids") or ([request.form.get("ig_account_id")] if request.form.get("ig_account_id") else [])
 
     try:
         when = parse_publish_utc(request.form.get("publish_at_utc"))
@@ -963,7 +1123,9 @@ def api_new_post():
     if not title:
         return err("Add a title.")
 
-    plats, yt_targets, fb_targets, dest_err = resolve_post_destinations(u, plats_raw, yt_ids_raw, fb_ids_raw)
+    plats, yt_targets, fb_targets, ig_targets, dest_err = resolve_post_destinations(
+        u, plats_raw, yt_ids_raw, fb_ids_raw, ig_ids_raw
+    )
     if dest_err:
         return err(dest_err)
 
@@ -995,8 +1157,10 @@ def api_new_post():
         "description": description,
         "platforms": plats,
         "tiktok_privacy": tiktok_privacy,
+        "ig_share_to_feed": ig_share_to_feed,
         "yt_targets": yt_targets,
         "fb_targets": fb_targets,
+        "ig_targets": ig_targets,
         "yt_channel_id": yt_targets[0]["id"] if yt_targets else None,
         "yt_channel_title": yt_targets[0]["title"] if yt_targets else None,
         "fb_page_id": fb_targets[0]["id"] if fb_targets else None,
@@ -1029,6 +1193,7 @@ def api_update_post(pid):
 
     existing_yt_ids = [t["id"] for t in post_yt_targets(p)]
     existing_fb_ids = [t["id"] for t in post_fb_targets(p)]
+    existing_ig_ids = [t["id"] for t in post_ig_targets(p)]
 
     is_multipart = request.content_type and "multipart/form-data" in request.content_type
     if is_multipart:
@@ -1039,6 +1204,7 @@ def api_update_post(pid):
         new_file = request.files.get("video")
         drive_ref = (request.form.get("drive_file_id") or request.form.get("drive_url") or "").strip()
         tt_priv_raw = request.form.get("tiktok_privacy")
+        ig_share_raw = request.form.get("ig_share_to_feed") if "ig_share_to_feed" in request.form else None
         if "yt_channel_ids" in request.form:
             yt_ids_raw = request.form.getlist("yt_channel_ids")
         elif "yt_channel_id" in request.form:
@@ -1051,6 +1217,12 @@ def api_update_post(pid):
             fb_ids_raw = [request.form.get("fb_page_id")]
         else:
             fb_ids_raw = existing_fb_ids if "facebook" in plats_raw else []
+        if "ig_account_ids" in request.form:
+            ig_ids_raw = request.form.getlist("ig_account_ids")
+        elif "ig_account_id" in request.form:
+            ig_ids_raw = [request.form.get("ig_account_id")]
+        else:
+            ig_ids_raw = existing_ig_ids if "instagram" in plats_raw else []
     else:
         d = request.get_json(silent=True) or {}
         title = str(d.get("title", p["title"])).strip()
@@ -1060,6 +1232,7 @@ def api_update_post(pid):
         new_file = None
         drive_ref = str(d.get("drive_file_id") or d.get("drive_url") or "").strip()
         tt_priv_raw = d.get("tiktok_privacy")
+        ig_share_raw = d.get("ig_share_to_feed") if "ig_share_to_feed" in d else None
         if "yt_channel_ids" in d:
             yt_ids_raw = d.get("yt_channel_ids") or []
         elif "yt_channel_id" in d:
@@ -1072,11 +1245,19 @@ def api_update_post(pid):
             fb_ids_raw = [d.get("fb_page_id")] if d.get("fb_page_id") else []
         else:
             fb_ids_raw = existing_fb_ids if "facebook" in (plats_raw or []) else []
+        if "ig_account_ids" in d:
+            ig_ids_raw = d.get("ig_account_ids") or []
+        elif "ig_account_id" in d:
+            ig_ids_raw = [d.get("ig_account_id")] if d.get("ig_account_id") else []
+        else:
+            ig_ids_raw = existing_ig_ids if "instagram" in (plats_raw or []) else []
 
     if not title:
         return err("Add a title.")
 
-    plats, yt_targets, fb_targets, dest_err = resolve_post_destinations(u, plats_raw, yt_ids_raw, fb_ids_raw)
+    plats, yt_targets, fb_targets, ig_targets, dest_err = resolve_post_destinations(
+        u, plats_raw, yt_ids_raw, fb_ids_raw, ig_ids_raw
+    )
     if dest_err:
         return err(dest_err)
 
@@ -1094,6 +1275,7 @@ def api_update_post(pid):
         "publish_at": when,
         "yt_targets": yt_targets,
         "fb_targets": fb_targets,
+        "ig_targets": ig_targets,
         "yt_channel_id": yt_targets[0]["id"] if yt_targets else None,
         "yt_channel_title": yt_targets[0]["title"] if yt_targets else None,
         "fb_page_id": fb_targets[0]["id"] if fb_targets else None,
@@ -1101,6 +1283,8 @@ def api_update_post(pid):
     }
     if tt_priv_raw and str(tt_priv_raw).strip() in TIKTOK_PRIVACY_OPTIONS:
         updates["tiktok_privacy"] = str(tt_priv_raw).strip()
+    if ig_share_raw is not None:
+        updates["ig_share_to_feed"] = parse_bool_flag(ig_share_raw, default=True)
 
     old_filename = None
     if new_file and new_file.filename:
@@ -1243,6 +1427,7 @@ def api_admin_overview():
         "suspended_users": sum(1 for u in users_out if u["status"] == "suspended"),
         "connected_youtube": sum(1 for u in users_out if u["youtube"]),
         "connected_facebook": sum(1 for u in users_out if u["facebook"]),
+        "connected_instagram": sum(1 for u in users_out if u["instagram"]),
         "connected_tiktok": sum(1 for u in users_out if u["tiktok"]),
         "total_posts": len(posts_out),
         "scheduled_posts": sum(1 for p in posts_out if p["status"] in ("scheduled", "posting")),
@@ -1284,6 +1469,8 @@ def api_admin_create_user():
             "fb_page": None,
             "fb_pages": [],
             "fb_user_token": None,
+            "ig_accounts": [],
+            "ig_user_token": None,
             "tiktok_token": None,
             "tiktok_profile": None,
         })
@@ -1370,6 +1557,7 @@ def api_admin_disconnect_user_platform(uid, platform):
     fields = {
         "youtube": {"google_token": None, "yt_channel": None, "yt_channels": [], "yt_default_channel_id": None},
         "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None, "fb_pages": [], "fb_user_token": None},
+        "instagram": {"ig_accounts": [], "ig_user_token": None},
         "tiktok": {"tiktok_token": None, "tiktok_profile": None},
     }
     if platform not in fields:
@@ -1607,6 +1795,196 @@ def upload_facebook(u, p, page_id=None):
     return "https://facebook.com/" + r["id"]
 
 
+# ---------- Instagram Reels (Meta Graph API) ----------
+@app.route("/connect/instagram")
+@page_approved_required
+def connect_instagram():
+    app_id = E("FB_APP_ID")
+    app_secret = E("FB_APP_SECRET")
+    if not app_id or not app_secret:
+        return redirect("/accounts?error=Meta+app+is+not+configured+on+the+server")
+    session["ig_state"] = secrets.token_urlsafe(24)
+    q = requests.Request(
+        "GET",
+        f"https://www.facebook.com/{FB_API}/dialog/oauth",
+        params={
+            "client_id": app_id,
+            "redirect_uri": BASE + "/instagram/callback",
+            "state": session["ig_state"],
+            "auth_type": "rerequest",
+            "scope": IG_SCOPES,
+        },
+    ).prepare()
+    return redirect(q.url)
+
+
+@app.route("/instagram/callback")
+@page_approved_required
+def instagram_callback():
+    if request.args.get("state") != session.get("ig_state") or "code" not in request.args:
+        msg = request.args.get("error_message") or "Instagram connection was cancelled"
+        return redirect(f"/accounts?error={requests.utils.quote(msg)}")
+    g_url = f"https://graph.facebook.com/{FB_API}"
+    r = requests.get(
+        g_url + "/oauth/access_token",
+        params={
+            "client_id": E("FB_APP_ID"),
+            "client_secret": E("FB_APP_SECRET"),
+            "redirect_uri": BASE + "/instagram/callback",
+            "code": request.args["code"],
+        },
+        timeout=20,
+    ).json()
+    short_tok = r.get("access_token")
+    if not short_tok:
+        msg = (r.get("error") or {}).get("message") or "Instagram authorization failed"
+        return redirect(f"/accounts?error={requests.utils.quote(msg)}")
+
+    r2 = requests.get(
+        g_url + "/oauth/access_token",
+        params={
+            "grant_type": "fb_exchange_token",
+            "client_id": E("FB_APP_ID"),
+            "client_secret": E("FB_APP_SECRET"),
+            "fb_exchange_token": short_tok,
+        },
+        timeout=20,
+    ).json()
+    user_token = r2.get("access_token") or short_tok
+
+    ig_accounts = fetch_instagram_accounts_list(user_token)
+    if not ig_accounts:
+        return redirect(
+            "/accounts?error="
+            + requests.utils.quote(
+                "No Instagram Business or Creator account found. Link your Instagram Professional account to a Facebook Page you admin."
+            )
+        )
+
+    uid = ObjectId(session["uid"])
+    users.update_one(
+        {"_id": uid},
+        {"$set": {"ig_accounts": ig_accounts, "ig_user_token": user_token}},
+    )
+    if len(ig_accounts) > 1:
+        msg = f"Instagram ({len(ig_accounts)} accounts)"
+    else:
+        uname = ig_accounts[0].get("username")
+        msg = f"@{uname}" if uname else (ig_accounts[0].get("name") or "Instagram")
+    return redirect(f"/accounts?connected={requests.utils.quote(msg)}")
+
+
+def upload_instagram(u, p, ig_id=None):
+    acct = get_ig_account_entry(u, ig_id=ig_id, strict=bool(ig_id))
+    if not acct:
+        raise RuntimeError("Selected Instagram account is no longer connected.")
+    token = u.get("ig_user_token") or acct.get("access_token")
+    if not token:
+        raise RuntimeError("Instagram token is missing. Please reconnect Instagram.")
+
+    path = os.path.join(UPLOADS, p["filename"])
+    file_size = os.path.getsize(path)
+    if file_size <= 0:
+        raise RuntimeError("Video file is empty.")
+
+    caption = p["title"].strip()
+    desc = (p.get("description") or "").strip()
+    if desc:
+        caption = f"{caption}\n\n{desc}"
+    caption = caption[:2200]
+    share_to_feed = "true" if p.get("ig_share_to_feed", True) else "false"
+
+    g_url = f"https://graph.facebook.com/{FB_API}"
+
+    # Step 1: Create a resumable Reels media container
+    init_resp = requests.post(
+        f"{g_url}/{acct['id']}/media",
+        data={
+            "media_type": "REELS",
+            "upload_type": "resumable",
+            "caption": caption,
+            "share_to_feed": share_to_feed,
+            "access_token": token,
+        },
+        timeout=30,
+    ).json()
+    container_id = init_resp.get("id")
+    if not container_id:
+        msg = (init_resp.get("error") or {}).get("message") or str(init_resp)
+        raise RuntimeError(f"Instagram container init failed: {msg}")
+    upload_uri = init_resp.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{FB_API}/{container_id}"
+
+    # Step 2: Upload the local video binary to Meta's rupload endpoint
+    with open(path, "rb") as fh:
+        up_res = requests.post(
+            upload_uri,
+            headers={
+                "Authorization": f"OAuth {token}",
+                "offset": "0",
+                "file_size": str(file_size),
+                "Content-Type": "application/octet-stream",
+            },
+            data=fh,
+            timeout=3600,
+        )
+    if up_res.status_code >= 400:
+        raise RuntimeError(f"Instagram video upload failed ({up_res.status_code}): {up_res.text[:220]}")
+    try:
+        up_json = up_res.json()
+        if up_json.get("debug_info") and not up_json.get("success", True):
+            raise RuntimeError(up_json["debug_info"].get("message") or str(up_json))
+        if "error" in up_json:
+            raise RuntimeError((up_json.get("error") or {}).get("message") or str(up_json))
+    except ValueError:
+        pass
+
+    # Step 3: Poll container processing status until FINISHED
+    status_code = None
+    for _ in range(45):
+        st = requests.get(
+            f"{g_url}/{container_id}",
+            params={"fields": "status_code,status", "access_token": token},
+            timeout=20,
+        ).json()
+        if "error" in st:
+            raise RuntimeError((st.get("error") or {}).get("message") or str(st))
+        status_code = st.get("status_code")
+        if status_code in ("FINISHED", "PUBLISHED"):
+            break
+        if status_code in ("ERROR", "EXPIRED"):
+            detail = st.get("status") or status_code
+            raise RuntimeError(f"Instagram rejected the video during processing ({detail}).")
+        time.sleep(4)
+    if status_code not in ("FINISHED", "PUBLISHED"):
+        raise RuntimeError("Instagram took too long to process the video. Please retry.")
+
+    # Step 4: Publish the processed Reels container
+    pub = requests.post(
+        f"{g_url}/{acct['id']}/media_publish",
+        data={"creation_id": container_id, "access_token": token},
+        timeout=30,
+    ).json()
+    media_id = pub.get("id")
+    if not media_id:
+        msg = (pub.get("error") or {}).get("message") or str(pub)
+        raise RuntimeError(f"Instagram publish failed: {msg}")
+
+    # Step 5: Fetch live permalink
+    try:
+        perm = requests.get(
+            f"{g_url}/{media_id}",
+            params={"fields": "permalink", "access_token": token},
+            timeout=15,
+        ).json()
+        if perm.get("permalink"):
+            return perm["permalink"]
+    except Exception:
+        pass
+
+    username = (acct.get("username") or "").lstrip("@")
+    return f"https://www.instagram.com/{username}/" if username else "https://www.instagram.com/"
+
+
 # ---------- TikTok ----------
 @app.route("/connect/tiktok")
 @page_approved_required
@@ -1826,6 +2204,7 @@ def disconnect(platform):
     fields = {
         "youtube": {"google_token": None, "yt_channel": None, "yt_channels": [], "yt_default_channel_id": None},
         "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None, "fb_pages": [], "fb_user_token": None},
+        "instagram": {"ig_accounts": [], "ig_user_token": None},
         "tiktok": {"tiktok_token": None, "tiktok_profile": None},
     }
     if platform not in fields:
@@ -1836,7 +2215,7 @@ def disconnect(platform):
 
 # ---------- scheduler ----------
 def build_upload_jobs(p):
-    """Expand a scheduled post into per-channel / per-Page upload jobs."""
+    """Expand a scheduled post into per-channel / per-Page / per-account upload jobs."""
     jobs = []
     plats = p.get("platforms") or []
     if "youtube" in plats:
@@ -1867,6 +2246,21 @@ def build_upload_jobs(p):
                 })
         else:
             jobs.append({"key": "facebook", "legacy_key": None, "platform": "facebook", "target_id": None, "label": "Facebook"})
+    if "instagram" in plats:
+        ig_targets = post_ig_targets(p)
+        if ig_targets:
+            for t in ig_targets:
+                safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", t["id"])
+                uname = (t.get("username") or "").lstrip("@")
+                jobs.append({
+                    "key": f"instagram:{safe_id}",
+                    "legacy_key": "instagram" if len(ig_targets) == 1 else None,
+                    "platform": "instagram",
+                    "target_id": t["id"],
+                    "label": f"@{uname}" if uname else (t.get("name") or "Instagram"),
+                })
+        else:
+            jobs.append({"key": "instagram", "legacy_key": None, "platform": "instagram", "target_id": None, "label": "Instagram"})
     if "tiktok" in plats:
         jobs.append({"key": "tiktok", "legacy_key": None, "platform": "tiktok", "target_id": None, "label": "TikTok"})
     return jobs
@@ -1903,6 +2297,8 @@ def run_due():
                     link = upload_youtube(u, p, channel_id=job["target_id"])
                 elif job["platform"] == "facebook":
                     link = upload_facebook(u, p, page_id=job["target_id"])
+                elif job["platform"] == "instagram":
+                    link = upload_instagram(u, p, ig_id=job["target_id"])
                 else:
                     link = upload_tiktok(u, p)
                 res[key] = {"ok": True, "link": link, "platform": job["platform"], "label": job["label"]}

@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowUpRight, CheckCircle2, HardDrive, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, PageHead, TT, YT } from "../ui.jsx";
+import { Badge, FB, fmt, IG, PageHead, TT, YT } from "../ui.jsx";
 
 function fmtNum(n) {
   if (n === null || n === undefined) return "—";
@@ -102,8 +102,11 @@ export default function Accounts() {
   const ytChannels = user.yt_channels?.length ? user.yt_channels : yt ? [yt] : [];
   const fb = user.fb_page;
   const fbPages = user.fb_pages?.length ? user.fb_pages : fb ? [fb] : [];
+  const igAccounts = user.ig_accounts || [];
+  const ig = igAccounts[0] || null;
   const tt = user.tiktok_profile;
-  const connectedCount = (user.youtube ? 1 : 0) + (user.facebook ? 1 : 0) + (user.tiktok ? 1 : 0);
+  const connectedCount =
+    (user.youtube ? 1 : 0) + (user.facebook ? 1 : 0) + (user.instagram ? 1 : 0) + (user.tiktok ? 1 : 0);
   const scheduledCount = posts.filter((p) => p.status === "scheduled" || p.status === "posting").length;
   const publishedCount = posts.filter((p) => p.status === "done").length;
 
@@ -114,7 +117,7 @@ export default function Accounts() {
         title="Accounts & channels"
         sub="Manage your Reelclock account, connected publishing channels, and Google Drive access."
       >
-        {(user.youtube || user.facebook || user.tiktok) && (
+        {(user.youtube || user.facebook || user.instagram || user.tiktok) && (
           <button
             type="button"
             disabled={refreshing}
@@ -171,7 +174,7 @@ export default function Accounts() {
 
         <div className="min-w-0 border-l border-line p-4 sm:border-l-0 sm:p-5">
           <div className="text-xs text-mute">Connected</div>
-          <div className="mt-1.5 font-mono text-xl font-medium text-ink">{connectedCount}/3</div>
+          <div className="mt-1.5 font-mono text-xl font-medium text-ink">{connectedCount}/4</div>
           <div className="mt-0.5 text-[11px] text-subtle">
             {user.drive ? "Drive enabled" : "Drive not linked"}
           </div>
@@ -541,6 +544,170 @@ export default function Accounts() {
           )}
         </section>
 
+        {/* Instagram */}
+        <section className="panel overflow-hidden">
+          <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
+            <div className="flex min-w-0 items-center gap-4">
+              {user.instagram && igAccounts.length === 1 && ig?.avatar ? (
+                <img
+                  src={ig.avatar}
+                  alt={ig.name || ig.username || "Instagram"}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 shrink-0 rounded-full border border-line object-cover"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-line bg-bg">
+                  <IG s={20} />
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="truncate text-base font-medium text-ink">
+                    {user.instagram && igAccounts.length === 1
+                      ? ig?.name || (ig?.username ? `@${ig.username}` : "Instagram")
+                      : "Instagram"}
+                  </h2>
+                  <Badge s={user.instagram ? "connected" : "disconnected"} />
+                  {igAccounts.length > 1 && (
+                    <span className="rounded-full border border-line bg-bg px-2 py-0.5 font-mono text-[11px] text-mute">
+                      {igAccounts.length} accounts
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mute">
+                  {user.instagram ? (
+                    igAccounts.length > 1 ? (
+                      <span>Select one or more Instagram accounts whenever you schedule a Reel.</span>
+                    ) : (
+                      <>
+                        {ig?.username && <span className="font-mono">@{ig.username}</span>}
+                        {ig?.url && (
+                          <a
+                            href={ig.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-accent hover:opacity-80"
+                          >
+                            Open profile <ArrowUpRight size={11} />
+                          </a>
+                        )}
+                        {!ig && <span>Account authorized for Reels</span>}
+                      </>
+                    )
+                  ) : (
+                    <span>Publish scheduled Reels to Instagram Business or Creator accounts linked to your Facebook Pages.</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {user.instagram ? (
+                <>
+                  <a href="/connect/instagram" className="btn-secondary btn-sm">
+                    Manage accounts
+                  </a>
+                  <button
+                    type="button"
+                    disabled={busyPlatform === "instagram"}
+                    onClick={() =>
+                      handleDisconnect(
+                        "instagram",
+                        igAccounts.length > 1 ? "all Instagram accounts" : "Instagram"
+                      )
+                    }
+                    className="btn-ghost btn-sm hover:border-bad/40 hover:text-bad"
+                  >
+                    {busyPlatform === "instagram" && <Loader2 size={13} className="animate-spin" />}
+                    Disconnect
+                  </button>
+                </>
+              ) : (
+                <a href="/connect/instagram" className="btn btn-sm w-full sm:w-auto">
+                  Connect Instagram
+                </a>
+              )}
+            </div>
+          </div>
+
+          {user.instagram && igAccounts.length === 1 && (
+            <div className="grid grid-cols-2 divide-y divide-line border-t border-line bg-bg/40 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div className="px-5 py-3.5">
+                <div className="text-[11px] text-mute">Followers</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(ig?.followers)}>
+                  {fmtNum(ig?.followers)}
+                </div>
+              </div>
+              <div className="border-l border-line px-5 py-3.5 sm:border-l-0">
+                <div className="text-[11px] text-mute">Posts</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(ig?.media_count)}>
+                  {fmtNum(ig?.media_count)}
+                </div>
+              </div>
+              <div className="col-span-2 px-5 py-3.5 sm:col-span-1">
+                <div className="text-[11px] text-mute">Linked Facebook Page</div>
+                <div className="mt-1 truncate text-xs text-ink/85">{ig?.page_name || "—"}</div>
+              </div>
+            </div>
+          )}
+
+          {user.instagram && igAccounts.length > 1 && (
+            <div className="divide-y divide-line border-t border-line">
+              {igAccounts.map((acct) => (
+                <div
+                  key={acct.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 sm:px-6"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    {acct.avatar ? (
+                      <img
+                        src={acct.avatar}
+                        alt={acct.name || acct.username}
+                        referrerPolicy="no-referrer"
+                        className="h-9 w-9 shrink-0 rounded-full border border-line object-cover"
+                      />
+                    ) : (
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-bg">
+                        <IG s={15} />
+                      </span>
+                    )}
+                    <div className="min-w-0">
+                      <div className="truncate text-sm font-medium text-ink">
+                        {acct.username ? `@${acct.username}` : acct.name}
+                      </div>
+                      <div className="truncate text-xs text-mute">
+                        {[
+                          acct.name && acct.username && acct.name !== `@${acct.username}` ? acct.name : null,
+                          acct.followers != null ? `${fmtNum(acct.followers)} followers` : null,
+                          acct.media_count != null ? `${fmtNum(acct.media_count)} posts` : null,
+                          acct.page_name ? `via ${acct.page_name}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || `Account ID ${acct.id}`}
+                      </div>
+                    </div>
+                  </div>
+
+                  {acct.url && (
+                    <a
+                      href={acct.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open ${acct.username ? `@${acct.username}` : acct.name}`}
+                      title="Open profile"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-subtle transition-colors hover:bg-elev hover:text-ink"
+                    >
+                      <ArrowUpRight size={14} />
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
         {/* TikTok */}
         <section className="panel overflow-hidden">
           <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
@@ -639,7 +806,8 @@ export default function Accounts() {
 
       <p className="mt-4 text-xs leading-relaxed text-subtle">
         Requires a YouTube channel (YouTube Data API v3 &amp; Google Drive API), admin access to a Facebook
-        Page, or a TikTok account connected via the TikTok Content Posting API.
+        Page (with a linked Instagram Business or Creator account for Instagram Reels), or a TikTok account
+        connected via the TikTok Content Posting API.
       </p>
     </div>
   );
