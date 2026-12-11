@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   AlertCircle,
   ArrowUpRight,
@@ -7,11 +7,10 @@ import {
   HardDrive,
   KeyRound,
   Loader2,
+  LogOut,
   RefreshCw,
   RotateCw,
   Search,
-  Shield,
-  ShieldOff,
   Trash2,
   Unlink,
   UserPlus,
@@ -19,7 +18,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, PageHead, Plats, relTime, VideoTile, YT } from "../ui.jsx";
+import { Badge, FB, fmt, Logo, Plats, relTime, VideoTile, YT } from "../ui.jsx";
 
 function ModalFrame({ title, subtitle, onClose, children }) {
   useEffect(() => {
@@ -63,7 +62,7 @@ function ModalFrame({ title, subtitle, onClose, children }) {
 
 function CreateUserModal({ onClose, onCreated }) {
   const { toast } = useApp();
-  const [f, setF] = useState({ username: "", password: "", role: "user", status: "approved" });
+  const [f, setF] = useState({ username: "", password: "", status: "approved" });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -72,12 +71,7 @@ function CreateUserModal({ onClose, onCreated }) {
     setErr("");
     setBusy(true);
     try {
-      const created = await api.adminCreateUser({
-        username: f.username,
-        password: f.password,
-        role: f.role,
-        status: f.role === "admin" ? "approved" : f.status,
-      });
+      const created = await api.adminCreateUser(f);
       toast(`Created user "${created.username}".`);
       await onCreated();
       onClose();
@@ -90,7 +84,7 @@ function CreateUserModal({ onClose, onCreated }) {
   return (
     <ModalFrame
       title="Add user"
-      subtitle="Create an account directly with chosen role and access status."
+      subtitle="Create a user account with chosen access status."
       onClose={onClose}
     >
       <form onSubmit={submit} className="space-y-4">
@@ -122,7 +116,7 @@ function CreateUserModal({ onClose, onCreated }) {
 
         <div>
           <label className="lbl" htmlFor="new-p">
-            Temporary password
+            Password
           </label>
           <input
             id="new-p"
@@ -135,41 +129,20 @@ function CreateUserModal({ onClose, onCreated }) {
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="lbl" htmlFor="new-role">
-              Role
-            </label>
-            <select
-              id="new-role"
-              className="inp"
-              value={f.role}
-              onChange={(e) => {
-                const role = e.target.value;
-                setF({ ...f, role, status: role === "admin" ? "approved" : f.status });
-              }}
-            >
-              <option value="user">User</option>
-              <option value="admin">Admin</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="lbl" htmlFor="new-status">
-              Access
-            </label>
-            <select
-              id="new-status"
-              className="inp"
-              value={f.role === "admin" ? "approved" : f.status}
-              disabled={f.role === "admin"}
-              onChange={(e) => setF({ ...f, status: e.target.value })}
-            >
-              <option value="approved">Approved</option>
-              <option value="pending">Pending</option>
-              <option value="suspended">Suspended</option>
-            </select>
-          </div>
+        <div>
+          <label className="lbl" htmlFor="new-status">
+            Access status
+          </label>
+          <select
+            id="new-status"
+            className="inp"
+            value={f.status}
+            onChange={(e) => setF({ ...f, status: e.target.value })}
+          >
+            <option value="approved">Approved</option>
+            <option value="pending">Pending</option>
+            <option value="suspended">Suspended</option>
+          </select>
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-2">
@@ -209,7 +182,7 @@ function ResetPasswordModal({ target, onClose, onSaved }) {
 
   return (
     <ModalFrame
-      title={`Reset password`}
+      title="Reset password"
       subtitle={`Set a new password for ${target.username}.`}
       onClose={onClose}
     >
@@ -254,7 +227,7 @@ function ResetPasswordModal({ target, onClose, onSaved }) {
   );
 }
 
-function UserRow({ u, isSelf, onRefresh, onResetPassword }) {
+function UserRow({ u, onRefresh, onResetPassword }) {
   const { toast, confirm } = useApp();
   const [busy, setBusy] = useState(null);
 
@@ -274,24 +247,6 @@ function UserRow({ u, isSelf, onRefresh, onResetPassword }) {
   const handleStatus = (status) => {
     const label = status === "approved" ? `Approved "${u.username}".` : `Suspended "${u.username}".`;
     return run(`status:${status}`, () => api.adminUpdateUser(u.id, { status }), label);
-  };
-
-  const handleRole = async () => {
-    const nextRole = u.role === "admin" ? "user" : "admin";
-    const ok = await confirm({
-      title: nextRole === "admin" ? `Grant admin access to ${u.username}?` : `Remove admin access from ${u.username}?`,
-      message:
-        nextRole === "admin"
-          ? "Admins can approve or suspend accounts, reset passwords, and manage all scheduled videos."
-          : "This user will become a standard approved user without access to the Admin panel.",
-      confirmLabel: nextRole === "admin" ? "Make admin" : "Remove admin",
-    });
-    if (!ok) return;
-    await run(
-      "role",
-      () => api.adminUpdateUser(u.id, { role: nextRole }),
-      nextRole === "admin" ? `"${u.username}" is now an admin.` : `Removed admin role from "${u.username}".`
-    );
   };
 
   const handleDisconnect = async (platform) => {
@@ -326,23 +281,13 @@ function UserRow({ u, isSelf, onRefresh, onResetPassword }) {
   const fbTitle = u.fb_page?.name || u.fb_page_name || "Facebook Page connected";
 
   return (
-    <article className="flex flex-col gap-4 border-t border-line px-4 py-4 transition-colors duration-150 first:border-0 hover:bg-elev/30 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+    <article className="flex flex-col gap-3.5 border-t border-line px-4 py-4 transition-colors duration-150 first:border-0 hover:bg-elev/30 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line bg-bg font-mono text-xs font-medium uppercase text-ink">
             {u.username.slice(0, 2)}
           </span>
           <span className="truncate text-sm font-medium text-ink">{u.username}</span>
-          {u.role === "admin" && (
-            <span className="inline-flex items-center gap-1 rounded border border-line bg-elev px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-ink">
-              Admin
-            </span>
-          )}
-          {isSelf && (
-            <span className="rounded border border-line px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-subtle">
-              You
-            </span>
-          )}
           <span className="ml-1">
             <Badge s={u.status} />
           </span>
@@ -428,7 +373,7 @@ function UserRow({ u, isSelf, onRefresh, onResetPassword }) {
           </button>
         )}
 
-        {u.status === "approved" && !isSelf && (
+        {u.status === "approved" && (
           <button
             type="button"
             className="btn-ghost btn-sm"
@@ -437,25 +382,6 @@ function UserRow({ u, isSelf, onRefresh, onResetPassword }) {
           >
             {busy === "status:suspended" && <Loader2 size={12} className="animate-spin" />}
             Suspend
-          </button>
-        )}
-
-        {!isSelf && (
-          <button
-            type="button"
-            className="btn-ghost btn-sm"
-            disabled={busy !== null}
-            onClick={handleRole}
-            title={u.role === "admin" ? "Remove admin privileges" : "Grant admin privileges"}
-          >
-            {busy === "role" ? (
-              <Loader2 size={12} className="animate-spin" />
-            ) : u.role === "admin" ? (
-              <ShieldOff size={12} />
-            ) : (
-              <Shield size={12} />
-            )}
-            <span>{u.role === "admin" ? "Remove admin" : "Make admin"}</span>
           </button>
         )}
 
@@ -470,18 +396,16 @@ function UserRow({ u, isSelf, onRefresh, onResetPassword }) {
           <KeyRound size={14} />
         </button>
 
-        {!isSelf && (
-          <button
-            type="button"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-subtle transition-colors hover:bg-elev hover:text-bad disabled:opacity-50"
-            disabled={busy !== null}
-            onClick={handleDelete}
-            aria-label={`Delete ${u.username}`}
-            title="Delete user"
-          >
-            {busy === "delete" ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
-          </button>
-        )}
+        <button
+          type="button"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-subtle transition-colors hover:bg-elev hover:text-bad disabled:opacity-50"
+          disabled={busy !== null}
+          onClick={handleDelete}
+          aria-label={`Delete ${u.username}`}
+          title="Delete user"
+        >
+          {busy === "delete" ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+        </button>
       </div>
     </article>
   );
@@ -623,7 +547,9 @@ function AdminPostRow({ p, onRefresh }) {
 }
 
 export default function Admin() {
-  const { user, setUser, loadPosts, toast } = useApp();
+  const navigate = useNavigate();
+  const { toast } = useApp();
+  const [adminUser, setAdminUser] = useState(null);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -641,13 +567,19 @@ export default function Admin() {
       else setLoading(true);
       setErr("");
       try {
-        const [overview, freshMe] = await Promise.all([
-          api.adminOverview(),
-          api.me().catch(() => null),
-        ]);
+        const meRes = await api.adminMe();
+        if (!meRes.authenticated) {
+          navigate("/admin/login", { replace: true });
+          return;
+        }
+        setAdminUser(meRes.username);
+        const overview = await api.adminOverview();
         setData(overview);
-        if (freshMe) setUser(freshMe);
       } catch (e) {
+        if (e.status === 401) {
+          navigate("/admin/login", { replace: true });
+          return;
+        }
         setErr(e.message);
         toast(e.message, "error");
       } finally {
@@ -655,16 +587,18 @@ export default function Admin() {
         setRefreshing(false);
       }
     },
-    [setUser, toast]
+    [navigate, toast]
   );
 
   useEffect(() => {
-    if (user?.role === "admin") load();
-  }, [user?.role, load]);
+    load();
+  }, [load]);
 
-  const handleRefreshAll = useCallback(async () => {
-    await Promise.all([load({ silent: true }), loadPosts()]);
-  }, [load, loadPosts]);
+  const handleLogout = async () => {
+    await api.adminLogout().catch(() => {});
+    toast("Signed out of Admin.", "info");
+    navigate("/admin/login", { replace: true });
+  };
 
   const usersList = data?.users || [];
   const postsList = data?.posts || [];
@@ -673,7 +607,6 @@ export default function Admin() {
     pending_users: 0,
     approved_users: 0,
     suspended_users: 0,
-    admins: 0,
     connected_youtube: 0,
     connected_facebook: 0,
     total_posts: 0,
@@ -687,7 +620,6 @@ export default function Admin() {
     if (userFilter === "pending") list = list.filter((u) => u.status === "pending");
     else if (userFilter === "approved") list = list.filter((u) => u.status === "approved");
     else if (userFilter === "suspended") list = list.filter((u) => u.status === "suspended");
-    else if (userFilter === "admins") list = list.filter((u) => u.role === "admin");
 
     const q = query.trim().toLowerCase();
     if (!q) return list;
@@ -714,8 +646,15 @@ export default function Admin() {
     );
   }, [postsList, postFilter, query]);
 
-  if (user.role !== "admin") {
-    return <Navigate to="/" replace />;
+  if (loading && !data) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-bg px-6">
+        <div className="flex items-center gap-2.5 text-sm font-medium text-mute">
+          <Logo s={22} />
+          <span>Loading Admin…</span>
+        </div>
+      </div>
+    );
   }
 
   const userTabs = [
@@ -723,7 +662,6 @@ export default function Admin() {
     { id: "pending", label: "Pending", count: stats.pending_users },
     { id: "approved", label: "Approved", count: stats.approved_users },
     { id: "suspended", label: "Suspended", count: stats.suspended_users },
-    { id: "admins", label: "Admins", count: stats.admins },
   ];
 
   const postTabs = [
@@ -734,293 +672,327 @@ export default function Admin() {
   ];
 
   return (
-    <>
-      <PageHead
-        eyebrow="Administration"
-        title="Admin panel"
-        sub="Approve signups, manage user access, and oversee scheduled uploads across all accounts."
-      >
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={loading || refreshing}
-          onClick={() => load({ silent: true })}
-        >
-          <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
-          Refresh
-        </button>
-        <button type="button" className="btn" onClick={() => setShowCreate(true)}>
-          <UserPlus size={14} />
-          Add user
-        </button>
-      </PageHead>
-
-      {err && !data && (
-        <div
-          role="alert"
-          className="mb-6 flex items-center gap-2 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-sm text-bad"
-        >
-          <AlertCircle size={15} />
-          <span>{err}</span>
-        </div>
-      )}
-
-      {/* Unified Hairline Metrics Strip */}
-      <div className="panel mb-6 grid grid-cols-2 divide-y divide-line overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-        <button
-          type="button"
-          onClick={() => {
-            setSection("users");
-            setUserFilter(userFilter === "pending" && section === "users" ? "all" : "pending");
-          }}
-          className={`min-w-0 p-4 text-left transition-colors duration-150 hover:bg-elev/40 sm:p-5 ${
-            section === "users" && userFilter === "pending" ? "bg-elev/50" : ""
-          }`}
-        >
-          <div className="flex items-center gap-1.5 text-xs font-medium text-mute">
-            <span>Pending approval</span>
-            {stats.pending_users > 0 && <span className="h-1.5 w-1.5 rounded-full bg-warn" />}
-          </div>
-          <div
-            className={`mt-2 font-mono text-2xl font-medium tracking-tight sm:text-3xl ${
-              stats.pending_users > 0 ? "text-warn" : "text-ink"
-            }`}
-          >
-            {stats.pending_users}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSection("users");
-            setUserFilter("approved");
-          }}
-          className={`min-w-0 border-l border-line p-4 text-left transition-colors duration-150 hover:bg-elev/40 sm:border-l-0 sm:p-5 ${
-            section === "users" && userFilter === "approved" ? "bg-elev/50" : ""
-          }`}
-        >
-          <div className="text-xs font-medium text-mute">Approved users</div>
-          <div className="mt-2 flex items-baseline gap-2">
-            <span className="font-mono text-2xl font-medium tracking-tight text-ink sm:text-3xl">
-              {stats.approved_users}
-            </span>
-            <span className="font-mono text-xs text-subtle">/ {stats.total_users}</span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSection("posts");
-            setPostFilter("scheduled");
-          }}
-          className={`min-w-0 p-4 text-left transition-colors duration-150 hover:bg-elev/40 sm:p-5 ${
-            section === "posts" && postFilter === "scheduled" ? "bg-elev/50" : ""
-          }`}
-        >
-          <div className="text-xs font-medium text-mute">Scheduled queue</div>
-          <div className="mt-2 font-mono text-2xl font-medium tracking-tight text-ink sm:text-3xl">
-            {stats.scheduled_posts}
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setSection("posts");
-            setPostFilter(stats.failed_posts > 0 ? "failed" : "done");
-          }}
-          className={`min-w-0 border-l border-line p-4 text-left transition-colors duration-150 hover:bg-elev/40 sm:border-l-0 sm:p-5 ${
-            section === "posts" && (postFilter === "failed" || postFilter === "done") ? "bg-elev/50" : ""
-          }`}
-        >
-          <div className="flex items-center gap-1.5 text-xs font-medium text-mute">
-            <span>Published / Failed</span>
-            {stats.failed_posts > 0 && <span className="h-1.5 w-1.5 rounded-full bg-bad" />}
-          </div>
-          <div className="mt-2 flex items-baseline gap-2 font-mono text-2xl font-medium tracking-tight sm:text-3xl">
-            <span className="text-ink">{stats.done_posts}</span>
-            <span className="text-base text-subtle">/</span>
-            <span className={stats.failed_posts > 0 ? "text-bad" : "text-subtle"}>
-              {stats.failed_posts}
+    <div className="flex min-h-screen flex-col bg-bg">
+      {/* Minimal Standalone Admin Bar */}
+      <header className="sticky top-0 z-30 border-b border-line/80 bg-bg/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1040px] items-center justify-between gap-4 px-4 sm:px-6">
+          <div className="flex items-center gap-2.5 text-[14px] font-semibold tracking-[-0.01em] text-ink">
+            <Logo s={20} />
+            <span>Reelclock</span>
+            <span className="rounded border border-line bg-elev px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-mute">
+              Admin
             </span>
           </div>
-        </button>
-      </div>
 
-      {/* Primary Section Switcher */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center rounded-full border border-line bg-panel p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setSection("users");
-              setQuery("");
-            }}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium transition-colors duration-150 ${
-              section === "users" ? "bg-elev text-ink" : "text-mute hover:text-ink"
-            }`}
-          >
-            <span>Users</span>
-            <span className="font-mono text-[11px] text-subtle">{stats.total_users}</span>
-            {stats.pending_users > 0 && (
-              <span className="rounded-full bg-warn/20 px-1.5 py-0.2 font-mono text-[10px] text-warn">
-                {stats.pending_users} pending
-              </span>
+          <div className="flex items-center gap-4">
+            {adminUser && (
+              <span className="hidden font-mono text-xs text-mute sm:inline">{adminUser}</span>
             )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSection("posts");
-              setQuery("");
-            }}
-            className={`inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-medium transition-colors duration-150 ${
-              section === "posts" ? "bg-elev text-ink" : "text-mute hover:text-ink"
-            }`}
-          >
-            <span>All videos</span>
-            <span className="font-mono text-[11px] text-subtle">{stats.total_posts}</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-4 text-xs text-mute">
-          <span className="inline-flex items-center gap-1.5">
-            <YT s={12} />
-            <span className="font-mono">{stats.connected_youtube}</span> connected
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <FB s={13} />
-            <span className="font-mono">{stats.connected_facebook}</span> connected
-          </span>
-        </div>
-      </div>
-
-      {/* Main Directory / Queue Panel */}
-      <section className="panel min-w-0 overflow-hidden">
-        <div className="flex flex-col gap-3 border-b border-line px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-          <div className="no-scrollbar flex items-center gap-4 overflow-x-auto">
-            {(section === "users" ? userTabs : postTabs).map((t) => {
-              const active = section === "users" ? userFilter === t.id : postFilter === t.id;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => (section === "users" ? setUserFilter(t.id) : setPostFilter(t.id))}
-                  className={`inline-flex shrink-0 items-center gap-1.5 py-1 text-[13px] font-medium transition-colors duration-150 ${
-                    active ? "text-ink" : "text-mute hover:text-ink"
-                  }`}
-                >
-                  <span>{t.label}</span>
-                  <span className="font-mono text-[11px] text-subtle">{t.count}</span>
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex min-h-[34px] items-center gap-1.5 text-xs font-medium text-mute transition-colors hover:text-ink"
+            >
+              <LogOut size={13} />
+              <span>Sign out</span>
+            </button>
           </div>
+        </div>
+      </header>
 
-          <div className="relative w-full sm:w-60">
-            <Search
-              size={13}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
-            />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={section === "users" ? "Search users or channels…" : "Search title or @user…"}
-              aria-label={section === "users" ? "Search users" : "Search videos"}
-              className="inp py-1.5 pl-8 pr-7 text-sm sm:text-xs"
-            />
-            {query && (
+      <main className="mx-auto w-full max-w-[1040px] flex-1 px-4 pb-16 pt-8 sm:px-6 sm:pt-10">
+        <div className="animate-pageEnter">
+          {/* Compact Top Action Bar */}
+          <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="text-[24px] font-medium tracking-[-0.025em] text-ink sm:text-[28px]">
+                Users & queue
+              </h1>
+              <p className="mt-1 text-xs text-mute">
+                Approve signups, manage access, and monitor scheduled videos.
+              </p>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-subtle hover:text-ink"
+                className="btn-secondary btn-sm"
+                disabled={refreshing}
+                onClick={() => load({ silent: true })}
               >
-                <X size={13} />
+                <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
+                Refresh
               </button>
-            )}
+              <button type="button" className="btn btn-sm" onClick={() => setShowCreate(true)}>
+                <UserPlus size={13} />
+                Add user
+              </button>
+            </div>
           </div>
-        </div>
 
-        {loading && !data ? (
-          <div className="flex items-center justify-center gap-2 px-6 py-16 text-sm text-mute">
-            <Loader2 size={16} className="animate-spin" />
-            <span>Loading admin overview…</span>
+          {err && (
+            <div
+              role="alert"
+              className="mb-6 flex items-center gap-2 rounded-xl border border-bad/30 bg-bad/10 px-4 py-3 text-sm text-bad"
+            >
+              <AlertCircle size={15} />
+              <span>{err}</span>
+            </div>
+          )}
+
+          {/* Minimal 4-Cell Metrics Strip */}
+          <div className="panel mb-6 grid grid-cols-2 divide-y divide-line overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+            <button
+              type="button"
+              onClick={() => {
+                setSection("users");
+                setUserFilter(userFilter === "pending" && section === "users" ? "all" : "pending");
+              }}
+              className={`min-w-0 p-4 text-left transition-colors duration-150 hover:bg-elev/40 ${
+                section === "users" && userFilter === "pending" ? "bg-elev/50" : ""
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium text-mute">
+                <span>Pending</span>
+                {stats.pending_users > 0 && <span className="h-1.5 w-1.5 rounded-full bg-warn" />}
+              </div>
+              <div
+                className={`mt-1.5 font-mono text-2xl font-medium tracking-tight ${
+                  stats.pending_users > 0 ? "text-warn" : "text-ink"
+                }`}
+              >
+                {stats.pending_users}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSection("users");
+                setUserFilter("approved");
+              }}
+              className={`min-w-0 border-l border-line p-4 text-left transition-colors duration-150 hover:bg-elev/40 sm:border-l-0 ${
+                section === "users" && userFilter === "approved" ? "bg-elev/50" : ""
+              }`}
+            >
+              <div className="text-xs font-medium text-mute">Approved</div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span className="font-mono text-2xl font-medium tracking-tight text-ink">
+                  {stats.approved_users}
+                </span>
+                <span className="font-mono text-xs text-subtle">/ {stats.total_users}</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSection("posts");
+                setPostFilter("scheduled");
+              }}
+              className={`min-w-0 p-4 text-left transition-colors duration-150 hover:bg-elev/40 ${
+                section === "posts" && postFilter === "scheduled" ? "bg-elev/50" : ""
+              }`}
+            >
+              <div className="text-xs font-medium text-mute">Scheduled</div>
+              <div className="mt-1.5 font-mono text-2xl font-medium tracking-tight text-ink">
+                {stats.scheduled_posts}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSection("posts");
+                setPostFilter(stats.failed_posts > 0 ? "failed" : "done");
+              }}
+              className={`min-w-0 border-l border-line p-4 text-left transition-colors duration-150 hover:bg-elev/40 sm:border-l-0 ${
+                section === "posts" && (postFilter === "failed" || postFilter === "done") ? "bg-elev/50" : ""
+              }`}
+            >
+              <div className="flex items-center gap-1.5 text-xs font-medium text-mute">
+                <span>Published / Failed</span>
+                {stats.failed_posts > 0 && <span className="h-1.5 w-1.5 rounded-full bg-bad" />}
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5 font-mono text-2xl font-medium tracking-tight">
+                <span className="text-ink">{stats.done_posts}</span>
+                <span className="text-sm text-subtle">/</span>
+                <span className={stats.failed_posts > 0 ? "text-bad" : "text-subtle"}>
+                  {stats.failed_posts}
+                </span>
+              </div>
+            </button>
           </div>
-        ) : section === "users" ? (
-          <div key={`users-${userFilter}`} className="animate-fadeIn">
-            {filteredUsers.length > 0 ? (
-              filteredUsers.map((u) => (
-                <UserRow
-                  key={u.id}
-                  u={u}
-                  isSelf={u.id === user.id}
-                  onRefresh={handleRefreshAll}
-                  onResetPassword={setResetTarget}
+
+          {/* Primary Switcher */}
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center rounded-full border border-line bg-panel p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setSection("users");
+                  setQuery("");
+                }}
+                className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                  section === "users" ? "bg-elev text-ink" : "text-mute hover:text-ink"
+                }`}
+              >
+                <span>Users</span>
+                <span className="font-mono text-[11px] text-subtle">{stats.total_users}</span>
+                {stats.pending_users > 0 && (
+                  <span className="rounded-full bg-warn/20 px-1.5 font-mono text-[10px] text-warn">
+                    {stats.pending_users}
+                  </span>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSection("posts");
+                  setQuery("");
+                }}
+                className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1 text-xs font-medium transition-colors duration-150 ${
+                  section === "posts" ? "bg-elev text-ink" : "text-mute hover:text-ink"
+                }`}
+              >
+                <span>Videos</span>
+                <span className="font-mono text-[11px] text-subtle">{stats.total_posts}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-4 text-xs text-mute">
+              <span className="inline-flex items-center gap-1.5">
+                <YT s={12} />
+                <span className="font-mono">{stats.connected_youtube}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <FB s={13} />
+                <span className="font-mono">{stats.connected_facebook}</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Directory / Queue Panel */}
+          <section className="panel min-w-0 overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-line px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+              <div className="no-scrollbar flex items-center gap-4 overflow-x-auto">
+                {(section === "users" ? userTabs : postTabs).map((t) => {
+                  const active = section === "users" ? userFilter === t.id : postFilter === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => (section === "users" ? setUserFilter(t.id) : setPostFilter(t.id))}
+                      className={`inline-flex shrink-0 items-center gap-1.5 py-1 text-[13px] font-medium transition-colors duration-150 ${
+                        active ? "text-ink" : "text-mute hover:text-ink"
+                      }`}
+                    >
+                      <span>{t.label}</span>
+                      <span className="font-mono text-[11px] text-subtle">{t.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full sm:w-56">
+                <Search
+                  size={13}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-subtle"
                 />
-              ))
-            ) : (
-              <div className="px-6 py-12 text-center">
-                <p className="text-sm text-mute">No users match this filter.</p>
-                {(userFilter !== "all" || query) && (
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={section === "users" ? "Search users…" : "Search title or @user…"}
+                  aria-label={section === "users" ? "Search users" : "Search videos"}
+                  className="inp py-1.5 pl-8 pr-7 text-sm sm:text-xs"
+                />
+                {query && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setUserFilter("all");
-                      setQuery("");
-                    }}
-                    className="mt-2 text-xs font-medium text-ink underline underline-offset-4"
+                    onClick={() => setQuery("")}
+                    aria-label="Clear search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-subtle hover:text-ink"
                   >
-                    Clear filters
+                    <X size={13} />
                   </button>
                 )}
               </div>
-            )}
-          </div>
-        ) : (
-          <div key={`posts-${postFilter}`} className="animate-fadeIn">
-            {filteredPosts.length > 0 ? (
-              filteredPosts.map((p) => (
-                <AdminPostRow key={p.id} p={p} onRefresh={handleRefreshAll} />
-              ))
+            </div>
+
+            {section === "users" ? (
+              <div key={`users-${userFilter}`} className="animate-fadeIn">
+                {filteredUsers.length > 0 ? (
+                  filteredUsers.map((u) => (
+                    <UserRow
+                      key={u.id}
+                      u={u}
+                      onRefresh={() => load({ silent: true })}
+                      onResetPassword={setResetTarget}
+                    />
+                  ))
+                ) : (
+                  <div className="px-6 py-12 text-center">
+                    <p className="text-sm text-mute">
+                      {usersList.length === 0 ? "No users have registered yet." : "No users match this filter."}
+                    </p>
+                    {(userFilter !== "all" || query) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setUserFilter("all");
+                          setQuery("");
+                        }}
+                        className="mt-2 text-xs font-medium text-ink underline underline-offset-4"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             ) : (
-              <div className="px-6 py-12 text-center">
-                <p className="text-sm text-mute">
-                  {postsList.length === 0 ? "No videos have been scheduled yet." : "No videos match this filter."}
-                </p>
-                {(postFilter !== "all" || query) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPostFilter("all");
-                      setQuery("");
-                    }}
-                    className="mt-2 text-xs font-medium text-ink underline underline-offset-4"
-                  >
-                    Clear filters
-                  </button>
+              <div key={`posts-${postFilter}`} className="animate-fadeIn">
+                {filteredPosts.length > 0 ? (
+                  filteredPosts.map((p) => (
+                    <AdminPostRow key={p.id} p={p} onRefresh={() => load({ silent: true })} />
+                  ))
+                ) : (
+                  <div className="px-6 py-12 text-center">
+                    <p className="text-sm text-mute">
+                      {postsList.length === 0 ? "No videos scheduled yet." : "No videos match this filter."}
+                    </p>
+                    {(postFilter !== "all" || query) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPostFilter("all");
+                          setQuery("");
+                        }}
+                        className="mt-2 text-xs font-medium text-ink underline underline-offset-4"
+                      >
+                        Clear filters
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
-          </div>
-        )}
-      </section>
+          </section>
+        </div>
+      </main>
 
       {showCreate && (
-        <CreateUserModal onClose={() => setShowCreate(false)} onCreated={handleRefreshAll} />
+        <CreateUserModal onClose={() => setShowCreate(false)} onCreated={() => load({ silent: true })} />
       )}
 
       {resetTarget && (
         <ResetPasswordModal
           target={resetTarget}
           onClose={() => setResetTarget(null)}
-          onSaved={handleRefreshAll}
+          onSaved={() => load({ silent: true })}
         />
       )}
-    </>
+    </div>
   );
 }

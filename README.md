@@ -20,4 +20,4 @@ On Koyeb: builder = Dockerfile, port 8000, set the env variables from `.env.exam
   Works for Pages you admin, not personal profiles.
 - Queued videos live on the server disk (`data/uploads`) until posted. Free hosts that restart or
   sleep lose them and cannot post while asleep.
-- Admin & access control: set `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env` to auto-create and sync the admin account on startup (if unset, the first registered user becomes admin). Public signups stay `pending` until approved in the Admin panel (`/admin`).
+- Admin & access control: set `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env` and sign in at `/admin/login` to open the standalone Admin panel (`/admin`). Public signups stay `pending` until approved by the admin, and regular users cannot become admins.

@@ -38,6 +38,9 @@ export const api = {
     const qs = p.toString();
     return req(`/api/drive/files${qs ? `?${qs}` : ""}`);
   },
+  adminMe: () => req("/api/admin/me"),
+  adminLogin: (b) => req("/api/admin/login", send("POST", b)),
+  adminLogout: () => req("/api/admin/logout", { method: "POST" }),
   adminOverview: () => req("/api/admin/overview"),
   adminCreateUser: (b) => req("/api/admin/users", send("POST", b)),
   adminUpdateUser: (id, b) => req(`/api/admin/users/${id}`, send("PATCH", b)),

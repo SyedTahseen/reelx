@@ -15,7 +15,7 @@ export default function PendingAccess() {
     try {
       const fresh = await api.me();
       setUser(fresh);
-      if (fresh.role === "admin" || fresh.status === "approved") {
+      if (fresh.status === "approved") {
         toast("Your account has been approved.");
       } else if (fresh.status === "suspended") {
         toast("Your account is currently suspended.", "error");

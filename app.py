@@ -1,4 +1,4 @@
-import io, os, re, json, uuid, datetime as dt
+import hmac, io, os, re, json, uuid, datetime as dt
 from functools import wraps
 import requests
 from bson import ObjectId
@@ -67,47 +67,12 @@ def now_utc():
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def ensure_admin_bootstrap():
-    """Migrate legacy users, seed/sync configured admin credentials, and ensure an admin exists."""
+def ensure_user_migration():
+    """Migrate legacy users created before approval gating to approved status."""
     users.update_many({"status": {"$exists": False}}, {"$set": {"status": "approved"}})
-    users.update_many({"role": {"$exists": False}}, {"$set": {"role": "user"}})
-
-    if ADMIN_USERNAME:
-        existing = users.find_one({"username": ADMIN_USERNAME})
-        if existing:
-            patch = {"role": "admin", "status": "approved"}
-            if len(ADMIN_PASSWORD) >= 6 and not check_password_hash(existing.get("pw", ""), ADMIN_PASSWORD):
-                patch["pw"] = generate_password_hash(ADMIN_PASSWORD)
-            users.update_one({"_id": existing["_id"]}, {"$set": patch})
-        elif len(ADMIN_PASSWORD) >= 6 and re.fullmatch(r"[a-z0-9._-]{3,32}", ADMIN_USERNAME):
-            try:
-                users.insert_one({
-                    "username": ADMIN_USERNAME,
-                    "pw": generate_password_hash(ADMIN_PASSWORD),
-                    "role": "admin",
-                    "status": "approved",
-                    "created_at": now_utc(),
-                    "last_login_at": None,
-                    "google_token": None,
-                    "yt_channel": None,
-                    "fb_page_id": None,
-                    "fb_page_name": None,
-                    "fb_page_token": None,
-                    "fb_page": None,
-                })
-            except DuplicateKeyError:
-                pass
-
-    if users.count_documents({"role": "admin"}) == 0:
-        first = users.find_one({}, sort=[("_id", 1)])
-        if first:
-            users.update_one(
-                {"_id": first["_id"]},
-                {"$set": {"role": "admin", "status": "approved"}},
-            )
 
 
-ensure_admin_bootstrap()
+ensure_user_migration()
 
 
 def doc(d):
@@ -118,12 +83,12 @@ def doc(d):
     return d
 
 
-def is_admin(u):
-    return bool(u) and u.get("role") == "admin"
+def is_admin_session():
+    return bool(session.get("is_admin")) and bool(ADMIN_USERNAME and ADMIN_PASSWORD)
 
 
 def is_approved(u):
-    return bool(u) and (is_admin(u) or u.get("status") == "approved")
+    return bool(u) and u.get("status") == "approved"
 
 
 def parse_publish_utc(raw):
@@ -330,11 +295,8 @@ def approved_required(f):
 def admin_required(f):
     @wraps(f)
     def wrap(*a, **k):
-        u = me()
-        if not u:
-            return err("Please log in.", 401)
-        if not is_admin(u):
-            return err("Administrator access required.", 403)
+        if not is_admin_session():
+            return err("Admin sign-in required.", 401)
         return f(*a, **k)
     return wrap
 
@@ -351,15 +313,12 @@ def page_approved_required(f):
     return wrap
 
 
-def user_json(u, include_admin_meta=False):
+def user_json(u):
     scopes = google_scopes_of(u)
-    role = u.get("role", "user")
-    status = "approved" if role == "admin" else u.get("status", "pending")
-    data = {
+    return {
         "id": str(u["_id"]),
         "username": u["username"],
-        "role": role,
-        "status": status,
+        "status": u.get("status", "pending"),
         "created_at": u.get("created_at"),
         "last_login_at": u.get("last_login_at"),
         "youtube": bool(u.get("google_token")),
@@ -370,9 +329,6 @@ def user_json(u, include_admin_meta=False):
         "fb_page_name": u.get("fb_page_name"),
         "fb_page": u.get("fb_page"),
     }
-    if include_admin_meta and role == "admin":
-        data["pending_users_count"] = users.count_documents({"status": "pending", "role": {"$ne": "admin"}})
-    return data
 
 
 def post_json(p, owner_username=None):
@@ -396,7 +352,7 @@ def post_json(p, owner_username=None):
 @app.get("/api/me")
 @login_required
 def api_me():
-    return jsonify(user_json(me(), include_admin_meta=True))
+    return jsonify(user_json(me()))
 
 
 @app.post("/api/accounts/refresh")
@@ -420,7 +376,7 @@ def api_refresh_accounts():
     if updates:
         users.update_one({"_id": u["_id"]}, {"$set": updates})
         u.update(updates)
-    return jsonify(user_json(u, include_admin_meta=True))
+    return jsonify(user_json(u))
 
 
 @app.post("/api/login")
@@ -433,7 +389,7 @@ def api_login():
         u["last_login_at"] = now
         session.permanent = True
         session["uid"] = str(u["_id"])
-        return jsonify(user_json(u, include_admin_meta=True))
+        return jsonify(user_json(u))
     return err("Wrong username or password.", 401)
 
 
@@ -447,19 +403,12 @@ def api_register():
     if len(pw) < 6:
         return err("Password must be at least 6 characters.")
 
-    # If no users exist yet (no env-seeded admin), the very first signup becomes admin & approved.
-    # All subsequent public signups start as pending until approved by an admin.
-    make_admin = users.count_documents({}) == 0
-    role = "admin" if make_admin else "user"
-    status = "approved" if make_admin else "pending"
     now = now_utc()
-
     try:
         r = users.insert_one({
             "username": name,
             "pw": generate_password_hash(pw),
-            "role": role,
-            "status": status,
+            "status": "pending",
             "created_at": now,
             "last_login_at": now,
             "google_token": None,
@@ -474,12 +423,12 @@ def api_register():
 
     session.permanent = True
     session["uid"] = str(r.inserted_id)
-    return jsonify(user_json(users.find_one({"_id": r.inserted_id}), include_admin_meta=True))
+    return jsonify(user_json(users.find_one({"_id": r.inserted_id})))
 
 
 @app.post("/api/logout")
 def api_logout():
-    session.clear()
+    session.pop("uid", None)
     return jsonify(ok=True)
 
 
@@ -678,7 +627,35 @@ def api_retry_post(pid):
     return jsonify(ok=True)
 
 
-# ---------- Admin Panel API ----------
+# ---------- Admin Auth & Panel API ----------
+@app.get("/api/admin/me")
+def api_admin_me():
+    configured = bool(ADMIN_USERNAME and ADMIN_PASSWORD)
+    if is_admin_session():
+        return jsonify({"authenticated": True, "configured": True, "username": ADMIN_USERNAME})
+    return jsonify({"authenticated": False, "configured": configured, "username": None})
+
+
+@app.post("/api/admin/login")
+def api_admin_login():
+    if not (ADMIN_USERNAME and ADMIN_PASSWORD):
+        return err("Admin credentials are not configured. Set ADMIN_USERNAME and ADMIN_PASSWORD.", 503)
+    d = request.get_json(silent=True) or {}
+    name = str(d.get("username", "")).strip().lower()
+    pw = str(d.get("password", ""))
+    if hmac.compare_digest(name, ADMIN_USERNAME) and hmac.compare_digest(pw, ADMIN_PASSWORD):
+        session.permanent = True
+        session["is_admin"] = True
+        return jsonify({"authenticated": True, "configured": True, "username": ADMIN_USERNAME})
+    return err("Invalid admin username or password.", 401)
+
+
+@app.post("/api/admin/logout")
+def api_admin_logout():
+    session.pop("is_admin", None)
+    return jsonify(ok=True)
+
+
 @app.get("/api/admin/overview")
 @admin_required
 def api_admin_overview():
@@ -718,7 +695,6 @@ def api_admin_overview():
         "pending_users": sum(1 for u in users_out if u["status"] == "pending"),
         "approved_users": sum(1 for u in users_out if u["status"] == "approved"),
         "suspended_users": sum(1 for u in users_out if u["status"] == "suspended"),
-        "admins": sum(1 for u in users_out if u["role"] == "admin"),
         "connected_youtube": sum(1 for u in users_out if u["youtube"]),
         "connected_facebook": sum(1 for u in users_out if u["facebook"]),
         "total_posts": len(posts_out),
@@ -735,25 +711,19 @@ def api_admin_create_user():
     d = request.get_json(silent=True) or {}
     name = str(d.get("username", "")).strip().lower()
     pw = str(d.get("password", ""))
-    role = d.get("role", "user")
     status = d.get("status", "approved")
 
     if not re.fullmatch(r"[a-z0-9._-]{3,32}", name):
         return err("Username must be 3–32 characters (letters, numbers, ., _, -).")
     if len(pw) < 6:
         return err("Password must be at least 6 characters.")
-    if role not in ("user", "admin"):
-        return err("Invalid role.")
     if status not in ("pending", "approved", "suspended"):
         return err("Invalid status.")
-    if role == "admin":
-        status = "approved"
 
     try:
         r = users.insert_one({
             "username": name,
             "pw": generate_password_hash(pw),
-            "role": role,
             "status": status,
             "created_at": now_utc(),
             "last_login_at": None,
@@ -787,28 +757,12 @@ def api_admin_update_user(uid):
 
     d = request.get_json(silent=True) or {}
     updates = {}
-    is_self = str(target["_id"]) == session["uid"]
 
     if "status" in d:
         st = d["status"]
         if st not in ("pending", "approved", "suspended"):
             return err("Invalid status.")
-        if is_self and st != "approved":
-            return err("You cannot suspend or unapprove your own admin account.")
         updates["status"] = st
-
-    if "role" in d:
-        rl = d["role"]
-        if rl not in ("user", "admin"):
-            return err("Invalid role.")
-        if is_self and rl != "admin":
-            return err("You cannot remove your own admin role.")
-        if target.get("role") == "admin" and rl != "admin":
-            if users.count_documents({"role": "admin"}) <= 1:
-                return err("At least one admin account is required.")
-        updates["role"] = rl
-        if rl == "admin":
-            updates["status"] = "approved"
 
     if "password" in d and str(d["password"]).strip():
         pw = str(d["password"])
@@ -835,14 +789,9 @@ def api_admin_delete_user(uid):
     except InvalidId:
         return err("User not found.", 404)
 
-    if str(oid) == session["uid"]:
-        return err("You cannot delete your own admin account.")
-
     target = users.find_one({"_id": oid})
     if not target:
         return err("User not found.", 404)
-    if target.get("role") == "admin" and users.count_documents({"role": "admin"}) <= 1:
-        return err("Cannot delete the last admin account.")
 
     user_posts = list(posts.find({"user_id": uid}))
     if any(p.get("status") == "posting" for p in user_posts):

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Ctx } from "./ctx.js";
 import { api } from "./api.js";
 import Layout from "./Layout.jsx";
@@ -9,17 +9,21 @@ import NewVideo from "./pages/NewVideo.jsx";
 import Calendar from "./pages/Calendar.jsx";
 import Accounts from "./pages/Accounts.jsx";
 import Admin from "./pages/Admin.jsx";
+import AdminLogin from "./pages/AdminLogin.jsx";
 import PendingAccess from "./pages/PendingAccess.jsx";
 import { ConfirmDialog, Logo, ToastViewport } from "./ui.jsx";
 
 export default function App() {
+  const { pathname } = useLocation();
+  const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
+
   const [user, setUser] = useState(undefined);
   const [posts, setPosts] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [dialog, setDialog] = useState(null);
   const dialogResolver = useRef(null);
 
-  const isApproved = Boolean(user && (user.role === "admin" || user.status === "approved"));
+  const isApproved = Boolean(user && user.status === "approved");
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -48,8 +52,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (isAdminRoute) return;
+    if (user !== undefined) return;
     api.me().then(setUser).catch(() => setUser(null));
-  }, []);
+  }, [isAdminRoute, user]);
 
   const loadPosts = useCallback(
     () =>
@@ -64,8 +70,8 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!isApproved) {
-      setPosts([]);
+    if (isAdminRoute || !isApproved) {
+      if (!isApproved) setPosts([]);
       return;
     }
     loadPosts();
@@ -73,9 +79,9 @@ export default function App() {
       if (!document.hidden) loadPosts();
     }, 5000);
     return () => clearInterval(t);
-  }, [user?.username, isApproved, loadPosts]);
+  }, [user?.username, isApproved, isAdminRoute, loadPosts]);
 
-  if (user === undefined) {
+  if (!isAdminRoute && user === undefined) {
     return (
       <div className="grid min-h-screen place-items-center bg-bg px-6">
         <div className="flex items-center gap-2.5 text-sm font-medium text-mute">
@@ -89,6 +95,9 @@ export default function App() {
   return (
     <Ctx.Provider value={{ user, setUser, posts, loadPosts, toast, confirm }}>
       <Routes>
+        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/admin" element={<Admin />} />
+        <Route path="/admin/*" element={<Navigate to="/admin" replace />} />
         {!user ? (
           <>
             <Route path="/login" element={<Auth mode="login" />} />
@@ -103,7 +112,6 @@ export default function App() {
             <Route path="new" element={<NewVideo />} />
             <Route path="calendar" element={<Calendar />} />
             <Route path="accounts" element={<Accounts />} />
-            <Route path="admin" element={<Admin />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         )}
