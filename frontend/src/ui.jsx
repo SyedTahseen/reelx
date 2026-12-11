@@ -23,3 +23,13 @@ export const Badge = ({ s }) => (<span className={`inline-block rounded-full px-
 export const Plats = ({ p }) => (
   <span className="inline-flex items-center gap-1.5">{p.includes("youtube") && <YT s={14} />}{p.includes("facebook") && <FB s={16} />}</span>
 );
+export const PageHead = ({ eyebrow, title, sub, children }) => (
+  <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <div className="eyebrow">{eyebrow}</div>
+      <h1 className="mt-3 break-words text-[34px] font-light leading-[1.05] tracking-tight sm:text-[40px] md:text-[56px]">{title}</h1>
+      {sub && <p className="mt-4 max-w-md text-mute">{sub}</p>}
+    </div>
+    {children}
+  </div>
+);

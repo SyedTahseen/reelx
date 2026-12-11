@@ -1,12 +1,16 @@
 @tailwind base;@tailwind components;@tailwind utilities;
-:root{--bg:238 241 245;--panel:255 255 255;--ink:22 32 46;--mute:102 112 133;--line:217 222 231;--accent:47 75 255;--soft:230 234 255;--ok:18 128 92;--warn:154 103 0;--bad:196 50 31;--night:15 23 36;--night2:27 39 64}
-@media(prefers-color-scheme:dark){:root{--bg:13 17 24;--panel:23 29 39;--ink:232 236 242;--mute:151 161 179;--line:42 51 66;--accent:123 141 255;--soft:34 43 74;--ok:76 201 160;--warn:227 179 65;--bad:255 138 120}}
-body{@apply bg-bg text-ink antialiased}
+:root{--bg:14 15 17;--panel:22 23 26;--ink:244 245 247;--mute:140 146 156;--line:40 42 47;--accent:99 148 255;--soft:26 36 70;--ok:76 201 160;--warn:227 179 65;--bad:255 128 110;--btn-bg:244 245 247;--btn-fg:14 15 17;--night:10 11 13;--night2:27 39 64}
+/* white surfaces (forms) inside the dark page */
+.light{--bg:244 245 247;--panel:255 255 255;--ink:17 17 17;--mute:107 114 128;--line:221 224 230;--accent:37 99 235;--soft:232 240 255;--ok:18 128 92;--warn:154 103 0;--bad:196 50 31;--btn-bg:17 17 17;--btn-fg:255 255 255;color:rgb(var(--ink));color-scheme:light}
+html{color-scheme:dark}
+body{@apply overflow-x-hidden bg-bg text-ink antialiased;padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom)}
 @layer components{
-.btn{@apply inline-block cursor-pointer rounded-lg bg-accent px-[18px] py-[11px] text-center text-[15px] font-semibold text-white hover:brightness-110 disabled:cursor-wait disabled:opacity-60}
-.btn-ghost{@apply border border-line bg-panel text-ink}
-.btn-sm{@apply px-3 py-1.5 text-[13px]}
-.card{@apply rounded-2xl border border-line bg-panel p-5 md:p-[22px]}
-.inp{@apply w-full rounded-lg border border-line bg-bg px-3.5 py-3 text-base text-ink outline-none focus:ring-2 focus:ring-accent}
-.lbl{@apply mb-1.5 mt-4 block text-xs font-bold tracking-wide text-mute}
+.btn{@apply inline-block cursor-pointer rounded-full bg-btn px-5 py-2.5 text-center text-[15px] font-semibold text-btnfg transition hover:opacity-85 disabled:cursor-wait disabled:opacity-60}
+.btn-ghost{@apply border border-line bg-transparent text-ink}
+.btn-dark{@apply bg-[#2b2d31] text-white}
+.btn-sm{@apply px-3.5 py-2 text-[13px]}
+.card{@apply rounded-2xl border border-line bg-panel p-5 md:p-6}
+.inp{@apply w-full rounded-md border border-line bg-bg px-3 py-2.5 text-base text-ink outline-none focus:ring-2 focus:ring-accent}
+.lbl{@apply mb-1.5 mt-4 block text-[13px] font-medium text-mute}
+.eyebrow{@apply font-mono text-[11px] uppercase tracking-[.14em] text-mute}
 }

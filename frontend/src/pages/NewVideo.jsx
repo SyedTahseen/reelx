@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { createPost } from "../api.js";
 import { useApp } from "../ctx.js";
-import { FB, Play, YT } from "../ui.jsx";
+import { FB, PageHead, Play, YT } from "../ui.jsx";
 
 const p2 = (n) => String(n).padStart(2, "0");
 function Tog({ k, on, pl, setPl, busy, children }) {
@@ -39,40 +39,43 @@ export default function NewVideo() {
   };
   const busy = pct !== null;
   return (
-    <>
-      <div className="mb-6"><h1 className="text-[30px] font-bold tracking-tight">Schedule a video</h1><div className="text-sm text-mute">Upload, choose where it goes, and set the time.</div></div>
-      <form onSubmit={submit} className="grid items-start gap-5 lg:grid-cols-[1.5fr_1fr]">
-        <section className="card">
-          <div className="relative rounded-xl border-2 border-dashed border-accent bg-soft px-4 py-9 text-center">
+    <div className="grid items-start gap-x-14 lg:grid-cols-[1fr_1.15fr] lg:grid-rows-[auto_1fr] lg:pt-8">
+      <div className="order-1 lg:col-start-1 lg:row-start-1">
+        <PageHead eyebrow="New video" title="Schedule a video" sub="Upload it, choose where it goes, and set the time. Reelclock posts it for you." />
+      </div>
+      <div className="order-3 lg:col-start-1 lg:row-start-2">
+        <section className="card"><div className="eyebrow">Preview</div>
+          <div className="my-3.5 grid h-40 place-items-center rounded-lg bg-[#3b5bff]"><Play /></div>
+          <b className="break-words">{f.title || "Your title"}</b></section>
+        <section className="mt-5 rounded-2xl bg-gradient-to-br from-[#16286e] to-[#4f86ff] p-6 text-white">
+          <div className="font-mono text-[11px] uppercase tracking-[.14em] text-white/70">Goes live</div>
+          <div className="my-1.5 text-2xl font-semibold">{valid ? when.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—"}</div>
+          <p className="text-sm text-white/70">{Intl.DateTimeFormat().resolvedOptions().timeZone} (your device's timezone)</p>
+          <p className="mt-1 text-sm text-white/70">Posts automatically at this time.</p></section>
+      </div>
+      <div className="relative order-2 pb-10 lg:col-start-2 lg:row-span-2 lg:row-start-1">
+        <div aria-hidden className="absolute inset-x-0 bottom-0 top-20 rounded-3xl bg-gradient-to-b from-transparent via-[#16286e] to-[#5b8cff]" />
+        <form onSubmit={submit} className="card light relative z-10 mx-auto w-[calc(100%-1.5rem)] max-w-xl p-5 shadow-2xl sm:w-[calc(100%-4rem)] sm:p-6 md:p-7">
+          <div className="relative rounded-lg border-2 border-dashed border-accent bg-soft px-4 py-8 text-center">
             <input type="file" accept="video/*" aria-label="Video file" onChange={pick} disabled={busy} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
             <b className="block break-all text-accent">{file ? file.name : "Drop your video here, or tap to browse"}</b>
             <span className="text-sm text-mute">{file ? `${(file.size / 1048576).toFixed(1)} MB` : "MP4, MOV, WEBM · up to 4 GB"}</span></div>
-          <label className="lbl" htmlFor="t">TITLE</label>
+          <label className="lbl" htmlFor="t">Title*</label>
           <input id="t" className="inp" value={f.title} onChange={set("title")} maxLength={100} required placeholder="Behind the scenes, ep. 4" />
-          <label className="lbl" htmlFor="d">DESCRIPTION</label>
+          <label className="lbl" htmlFor="d">Description</label>
           <textarea id="d" className="inp" rows={3} value={f.description} onChange={set("description")} placeholder="Tell viewers what this video is about..." />
-          <label className="lbl">POST TO</label>
+          <label className="lbl">Post to*</label>
           <div className="flex flex-wrap gap-3"><Tog k="youtube" on={user.youtube} pl={pl} setPl={setPl} busy={busy}><YT s={20} /> YouTube</Tog><Tog k="facebook" on={user.facebook} pl={pl} setPl={setPl} busy={busy}><FB s={22} /> Facebook Page</Tog></div>
-          {!(user.youtube && user.facebook) && <p className="mt-2 text-sm text-mute">Greyed out? <Link to="/accounts" className="font-bold text-accent">Connect the account first</Link>.</p>}
+          {!(user.youtube && user.facebook) && <p className="mt-2 text-sm text-mute">Greyed out? <Link to="/accounts" className="font-semibold text-ink underline">Connect the account first</Link>.</p>}
           <div className="flex flex-wrap gap-4">
-            <div className="min-w-[140px] flex-1"><label className="lbl" htmlFor="dt">DATE</label><input id="dt" type="date" className="inp" value={f.date} onChange={set("date")} required /></div>
-            <div className="min-w-[140px] flex-1"><label className="lbl" htmlFor="tm">TIME</label><input id="tm" type="time" className="inp" value={f.time} onChange={set("time")} required /></div></div>
-          {err && <div role="alert" className="mt-5 rounded-lg bg-bad/15 px-3.5 py-2.5 text-sm font-semibold text-bad">{err}</div>}
+            <div className="min-w-[140px] flex-1"><label className="lbl" htmlFor="dt">Date*</label><input id="dt" type="date" className="inp" value={f.date} onChange={set("date")} required /></div>
+            <div className="min-w-[140px] flex-1"><label className="lbl" htmlFor="tm">Time*</label><input id="tm" type="time" className="inp" value={f.time} onChange={set("time")} required /></div></div>
+          {err && <div role="alert" className="mt-5 rounded-md bg-bad/15 px-3 py-2 text-sm font-medium text-bad">{err}</div>}
           {busy && (<div className="mt-5"><div className="h-2 overflow-hidden rounded bg-line"><div className="h-2 rounded bg-accent transition-all" style={{ width: `${Math.round(pct * 100)}%` }} /></div>
             <p className="mt-1.5 text-sm text-mute">{pct < 1 ? `Uploading ${Math.round(pct * 100)}%… keep this page open` : "Saving…"}</p></div>)}
-          <button className="btn mt-6" disabled={busy}>{busy ? "Uploading…" : "Schedule video"}</button>
-        </section>
-        <div className="grid gap-5">
-          <section className="card"><h2 className="text-xl font-bold">Preview</h2>
-            <div className="my-3.5 grid h-40 place-items-center rounded-lg bg-[#3b5bff]"><Play /></div>
-            <b className="break-words">{f.title || "Your title"}</b></section>
-          <section className="card border-0 bg-night text-white">
-            <small className="font-bold tracking-widest text-[#8fa0ff]">GOES LIVE</small>
-            <div className="my-1.5 text-2xl font-bold">{valid ? when.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—"}</div>
-            <p className="text-sm text-[#9aa7bd]">{Intl.DateTimeFormat().resolvedOptions().timeZone} (your device's timezone)</p>
-            <p className="mt-1 text-sm text-[#9aa7bd]">Posts automatically at this time.</p></section>
-        </div>
-      </form>
-    </>
+          <button className="btn mt-6 w-full py-3" disabled={busy}>{busy ? "Uploading…" : "Schedule video"}</button>
+        </form>
+      </div>
+    </div>
   );
 }

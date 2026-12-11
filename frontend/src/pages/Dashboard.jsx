@@ -1,14 +1,14 @@
 import { Link } from "react-router-dom";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, Plats, Play, tile, YT } from "../ui.jsx";
+import { Badge, FB, fmt, PageHead, Plats, Play, tile, YT } from "../ui.jsx";
 
 const ACTIVE = ["scheduled", "posting"];
 function Row({ p, reload }) {
   const run = (fn) => async () => { try { await fn(); await reload(); } catch (e) { alert(e.message); } };
   return (
     <div className="flex flex-wrap items-center gap-4 border-t border-line py-4 first:border-0">
-      <div className={`grid h-16 w-24 flex-none place-items-center rounded-lg sm:w-28 ${tile(p.id)}`}><Play /></div>
+      <div className={`grid h-14 w-20 flex-none place-items-center rounded-lg sm:h-16 sm:w-28 ${tile(p.id)}`}><Play /></div>
       <div className="min-w-0 flex-1">
         <b className="block truncate">{p.title}</b>
         <div className="text-sm text-mute">{fmt(p.publish_at)}</div>
@@ -17,7 +17,7 @@ function Row({ p, reload }) {
           ? <a key={k} href={v.link} target="_blank" rel="noopener noreferrer" className="block text-sm text-accent">{k}: view post</a>
           : <div key={k} className="text-[13px] text-bad">{k}: {v.error}</div>)}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
         <Badge s={p.status} />
         {p.status === "failed" && <button className="btn btn-sm" onClick={run(() => api.retry(p.id))}>Retry</button>}
         {p.status !== "posting" && <button className="btn btn-ghost btn-sm" onClick={() => window.confirm("Delete this video?") && run(() => api.del(p.id))()}>Delete</button>}
@@ -43,13 +43,12 @@ export default function Dashboard() {
   const name = user.username[0].toUpperCase() + user.username.slice(1);
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div><h1 className="text-[30px] font-bold tracking-tight">{hi}, {name}</h1><div className="text-sm text-mute">Here's what's going out next.</div></div>
+      <PageHead eyebrow="Dashboard" title={`${hi}, ${name}`} sub="Here's what's going out next.">
         <Link to="/new" className="btn">+ New video</Link>
-      </div>
-      <div className="mb-5 grid gap-4 md:grid-cols-3 md:gap-5">
+      </PageHead>
+      <div className="mb-5 grid grid-cols-3 gap-2.5 sm:gap-4 md:gap-5">
         {[["Scheduled", act.length, "text-warn"], ["Posted", count("done"), "text-ok"], ["Needs attention", count("failed"), "text-bad"]].map(([l, n, c]) => (
-          <div key={l} className="card flex items-center gap-4"><b className={`text-[42px] leading-none ${c}`}>{n}</b><span className="font-semibold text-mute">{l}</span></div>))}
+          <div key={l} className="card flex flex-col items-start gap-1.5 p-3 sm:flex-row sm:items-center sm:gap-4 sm:p-5"><b className={`text-3xl font-light leading-none sm:text-[44px] ${c}`}>{n}</b><span className="text-xs font-semibold text-mute sm:text-base">{l}</span></div>))}
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-[1.7fr_1fr]">
         <section className="card">

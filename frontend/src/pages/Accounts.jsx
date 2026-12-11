@@ -1,7 +1,7 @@
 import { useSearchParams } from "react-router-dom";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { FB, YT } from "../ui.jsx";
+import { FB, PageHead, YT } from "../ui.jsx";
 
 function Card({ icon, name, sub, on, href, platform, label, off }) {
   return (
@@ -17,7 +17,7 @@ export default function Accounts() {
   const off = async (p) => { try { setUser(await api.disconnect(p)); } catch (e) { alert(e.message); } };
   return (
     <>
-      <div className="mb-6"><h1 className="text-[30px] font-bold tracking-tight">Accounts</h1><div className="text-sm text-mute">Connect once. Reelclock posts on your behalf.</div></div>
+      <PageHead eyebrow="Accounts" title="Your accounts" sub="Connect once. Reelclock posts on your behalf." />
       <div className="grid max-w-[640px] gap-5">
         {q.get("connected") && <div role="status" className="rounded-lg bg-ok/15 px-4 py-3 font-semibold text-ok">{q.get("connected")} connected.</div>}
         {q.get("error") && <div role="alert" className="rounded-lg bg-bad/15 px-4 py-3 font-semibold text-bad">{q.get("error")}</div>}
