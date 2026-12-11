@@ -32,7 +32,7 @@ Note: unaudited projects upload as private-locked videos and test tokens expire 
 ## Files
 - `app.py` routes, OAuth, uploaders, scheduler (checks every 30 s)
 - `templates/` the website
-- `data/` SQLite DB and queued videos (deleted after a successful post)
+- MongoDB stores users and the schedule (set `MONGODB_URI`). `data/uploads/` holds queued videos until they post
 
 ## Docker
     cp .env.example .env     # fill in values; set BASE_URL (e.g. http://localhost:8000)
@@ -40,3 +40,9 @@ Note: unaudited projects upload as private-locked videos and test tokens expire 
 Open http://localhost:8000. The SQLite DB and queued videos persist in `./data`.
 Register `BASE_URL/google/callback` and `BASE_URL/facebook/callback` as redirect URIs.
 For a public server, put Caddy or nginx with HTTPS in front of port 8000.
+
+## MongoDB
+Set `MONGODB_URI` (and optionally `MONGODB_DB`, default `reelclock`).
+Atlas: allow network access from `0.0.0.0/0` (Koyeb has no fixed IP) and URL-encode special
+characters in the password. Accounts and the schedule now survive restarts.
+Queued video files still live on the server disk, so a restart before a post is due loses the file.

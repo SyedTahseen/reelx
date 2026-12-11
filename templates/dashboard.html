@@ -8,7 +8,7 @@
 <div class="cols">
 <section class="card"><div class="row"><h2>Upcoming</h2><a href="/calendar"><b>View calendar</b></a></div>
 {% for p in posts %}{% set res = p.results|from_json %}
-<div class="item"><div class="thumb t{{ p.id % 5 }}">{{ play() }}</div>
+<div class="item"><div class="thumb t{{ p.tile }}">{{ play() }}</div>
 <div class="info"><b>{{ p.title }}</b><span class="mute"><time data-utc="{{ p.publish_at }}Z">{{ p.publish_at }} UTC</time></span><div>{{ plats(p.platforms) }}</div>
 {% for k,v in res.items() %}{% if v.ok %}<a class="mute" href="{{ v.link }}" target="_blank" rel="noopener">{{ k }}: view post</a><br>{% else %}<span class="err">{{ k }}: {{ v.error }}</span><br>{% endif %}{% endfor %}</div>
 <div class="acts"><span class="badge {{ p.status }}">{{ p.status }}</span>

@@ -1,4 +1,5 @@
 flask>=3.0
+pymongo[srv]>=4.6
 requests
 apscheduler>=3.10
 python-dotenv

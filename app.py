@@ -1,9 +1,13 @@
-import os, json, uuid, sqlite3, datetime as dt
+import os, json, uuid, datetime as dt
 from functools import wraps
 import requests
+from bson import ObjectId
+from bson.errors import InvalidId
 from dotenv import load_dotenv
 from flask import (Flask, g, request, redirect, url_for, session,
                    render_template, flash)
+from pymongo import MongoClient, ReturnDocument
+from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash, check_password_hash
 from apscheduler.schedulers.background import BackgroundScheduler
 from google_auth_oauthlib.flow import Flow
@@ -18,9 +22,7 @@ if BASE.startswith("http://"):  # allow OAuth on localhost
     os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
 os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
 
-DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-UPLOADS = os.path.join(DATA, "uploads")
-DB = os.path.join(DATA, "app.db")
+UPLOADS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "uploads")
 os.makedirs(UPLOADS, exist_ok=True)
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
 FB_API = "v19.0"
@@ -29,65 +31,55 @@ app = Flask(__name__)
 app.secret_key = E("SECRET_KEY", "dev-only-change-me")
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3  # 4 GB
 
+# ---------- MongoDB ----------
+if not E("MONGODB_URI"):
+    raise SystemExit("Set the MONGODB_URI environment variable.")
+mongo = MongoClient(E("MONGODB_URI"), serverSelectionTimeoutMS=10000)
+mdb = mongo[E("MONGODB_DB", "reelclock")]
+users, posts = mdb.users, mdb.posts
+users.create_index("username", unique=True)
+posts.create_index([("status", 1), ("publish_at", 1)])
+posts.create_index("user_id")
 
-# ---------- database ----------
-def conn():
-    c = sqlite3.connect(DB, timeout=30)
-    c.row_factory = sqlite3.Row
-    return c
-
-def db():
-    if "db" not in g:
-        g.db = conn()
-    return g.db
-
-@app.teardown_appcontext
-def close_db(_):
-    c = g.pop("db", None)
-    if c:
-        c.close()
-
-def init_db():
-    c = conn()
-    c.executescript("""
-    CREATE TABLE IF NOT EXISTS users(
-      id INTEGER PRIMARY KEY, username TEXT UNIQUE, pw TEXT,
-      google_token TEXT, fb_page_id TEXT, fb_page_name TEXT, fb_page_token TEXT);
-    CREATE TABLE IF NOT EXISTS posts(
-      id INTEGER PRIMARY KEY, user_id INTEGER, filename TEXT, title TEXT,
-      description TEXT, platforms TEXT, publish_at TEXT,
-      status TEXT DEFAULT 'scheduled', results TEXT DEFAULT '{}');
-    UPDATE posts SET status='scheduled' WHERE status='posting';
-    """)
-    c.commit(); c.close()
+def doc(d):
+    """Add template-friendly fields to a Mongo document."""
+    if d:
+        d["id"] = str(d["_id"])
+        d["tile"] = int(d["id"][-4:], 16) % 5  # picks the thumbnail colour
+    return d
 
 def now_utc():
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 @app.template_filter("from_json")
 def from_json(s):
-    return json.loads(s or "{}")
+    return s if isinstance(s, dict) else json.loads(s or "{}")
 
 
 # ---------- accounts ----------
+def me():
+    if "me" not in g:
+        try:
+            g.me = doc(users.find_one({"_id": ObjectId(session.get("uid", ""))}))
+        except (InvalidId, TypeError):
+            g.me = None
+    return g.me
+
 def login_required(f):
     @wraps(f)
     def wrap(*a, **k):
-        if "uid" not in session:
+        if not me():
+            session.clear()
             return redirect(url_for("login"))
         return f(*a, **k)
     return wrap
 
-def me():
-    return db().execute("SELECT * FROM users WHERE id=?", (session["uid"],)).fetchone()
-
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
-        u = db().execute("SELECT * FROM users WHERE username=?",
-                         (request.form["username"].strip().lower(),)).fetchone()
+        u = users.find_one({"username": request.form["username"].strip().lower()})
         if u and check_password_hash(u["pw"], request.form["password"]):
-            session["uid"] = u["id"]
+            session["uid"] = str(u["_id"])
             return redirect("/")
         flash("Wrong username or password.")
     return render_template("auth.html", mode="login")
@@ -102,12 +94,12 @@ def register():
             flash("Username needs 3+ characters and password 6+.")
         else:
             try:
-                cur = db().execute("INSERT INTO users(username,pw) VALUES(?,?)",
-                                   (name, generate_password_hash(pw)))
-                db().commit()
-                session["uid"] = cur.lastrowid
+                r = users.insert_one({"username": name, "pw": generate_password_hash(pw),
+                                      "google_token": None, "fb_page_id": None,
+                                      "fb_page_name": None, "fb_page_token": None})
+                session["uid"] = str(r.inserted_id)
                 return redirect("/")
-            except sqlite3.IntegrityError:
+            except DuplicateKeyError:
                 flash("That username is taken.")
     return render_template("auth.html", mode="register")
 
@@ -118,14 +110,17 @@ def logout():
 
 
 # ---------- dashboard & posts ----------
+def my_posts():
+    return [doc(p) for p in posts.find({"user_id": session["uid"]})]
+
 def post_dicts(rows):
-    return [{"id": r["id"], "title": r["title"], "platforms": r["platforms"],
-             "publish_at": r["publish_at"], "status": r["status"]} for r in rows]
+    return [{"id": r["id"], "title": r["title"], "publish_at": r["publish_at"],
+             "status": r["status"]} for r in rows]
 
 @app.route("/")
 @login_required
 def index():
-    rows = db().execute("SELECT * FROM posts WHERE user_id=?", (session["uid"],)).fetchall()
+    rows = my_posts()
     active = sorted([r for r in rows if r["status"] in ("scheduled", "posting")], key=lambda r: r["publish_at"])
     past = sorted([r for r in rows if r["status"] not in ("scheduled", "posting")],
                   key=lambda r: r["publish_at"], reverse=True)
@@ -142,8 +137,7 @@ def accounts():
 @app.route("/calendar")
 @login_required
 def calendar():
-    rows = db().execute("SELECT * FROM posts WHERE user_id=?", (session["uid"],)).fetchall()
-    return render_template("calendar.html", posts_json=post_dicts(rows))
+    return render_template("calendar.html", u=me(), posts_json=post_dicts(my_posts()))
 
 @app.route("/new", methods=["GET", "POST"])
 @login_required
@@ -165,39 +159,43 @@ def new_post():
         flash("Choose a video file (mp4, mov, avi, mkv, webm)."); return back
     if not title or not plats:
         flash("Add a title and pick at least one platform."); return back
-    if "youtube" in plats and not u["google_token"]:
+    if "youtube" in plats and not u.get("google_token"):
         flash("Connect YouTube first."); return back
-    if "facebook" in plats and not u["fb_page_token"]:
+    if "facebook" in plats and not u.get("fb_page_token"):
         flash("Connect Facebook first."); return back
     name = uuid.uuid4().hex + ext
     f.save(os.path.join(UPLOADS, name))
-    db().execute("INSERT INTO posts(user_id,filename,title,description,platforms,publish_at)"
-                 " VALUES(?,?,?,?,?,?)",
-                 (u["id"], name, title, request.form.get("description", ""), ",".join(plats), when))
-    db().commit()
+    posts.insert_one({"user_id": session["uid"], "filename": name, "title": title,
+                      "description": request.form.get("description", ""), "platforms": plats,
+                      "publish_at": when, "status": "scheduled", "results": {}})
     flash("Scheduled. It will post automatically at the chosen time.")
     return redirect("/")
 
 def own_post(pid):
-    return db().execute("SELECT * FROM posts WHERE id=? AND user_id=?",
-                        (pid, session["uid"])).fetchone()
+    try:
+        return posts.find_one({"_id": ObjectId(pid), "user_id": session["uid"]})
+    except InvalidId:
+        return None
 
-@app.post("/delete/<int:pid>")
+@app.post("/delete/<pid>")
 @login_required
 def delete_post(pid):
     p = own_post(pid)
     if p and p["status"] != "posting":
         try: os.remove(os.path.join(UPLOADS, p["filename"]))
         except OSError: pass
-        db().execute("DELETE FROM posts WHERE id=?", (pid,)); db().commit()
+        posts.delete_one({"_id": p["_id"]})
     return redirect("/")
 
-@app.post("/retry/<int:pid>")
+@app.post("/retry/<pid>")
 @login_required
 def retry_post(pid):
     p = own_post(pid)
-    if p and p["status"] == "failed" and os.path.exists(os.path.join(UPLOADS, p["filename"])):
-        db().execute("UPDATE posts SET status='scheduled' WHERE id=?", (pid,)); db().commit()
+    if p and p["status"] == "failed":
+        if os.path.exists(os.path.join(UPLOADS, p["filename"])):
+            posts.update_one({"_id": p["_id"]}, {"$set": {"status": "scheduled"}})
+        else:
+            flash("The video file is gone (the server restarted). Delete this and upload it again.")
     return redirect("/")
 
 
@@ -221,12 +219,12 @@ def connect_google():
 @login_required
 def google_callback():
     if request.args.get("state") != session.get("g_state") or "error" in request.args:
-        flash("YouTube connection was cancelled."); return redirect("/")
+        flash("YouTube connection was cancelled."); return redirect(url_for("accounts"))
     flow = gflow()
     flow.code_verifier = session.get("g_cv")
     flow.fetch_token(authorization_response=BASE + request.full_path)
-    db().execute("UPDATE users SET google_token=? WHERE id=?",
-                 (flow.credentials.to_json(), session["uid"])); db().commit()
+    users.update_one({"_id": ObjectId(session["uid"])},
+                     {"$set": {"google_token": flow.credentials.to_json()}})
     flash("YouTube connected.")
     return redirect(url_for("accounts"))
 
@@ -258,7 +256,7 @@ def connect_facebook():
 @login_required
 def facebook_callback():
     if request.args.get("state") != session.get("fb_state") or "code" not in request.args:
-        flash("Facebook connection was cancelled."); return redirect("/")
+        flash("Facebook connection was cancelled."); return redirect(url_for("accounts"))
     g_url = f"https://graph.facebook.com/{FB_API}"
     r = requests.get(g_url + "/oauth/access_token", params={
         "client_id": E("FB_APP_ID"), "client_secret": E("FB_APP_SECRET"),
@@ -269,10 +267,11 @@ def facebook_callback():
     pages = requests.get(g_url + "/me/accounts",
                          params={"access_token": r.get("access_token", "")}).json().get("data", [])
     if not pages:
-        flash("No Facebook Page found. You must be an admin of a Page."); return redirect("/")
+        flash("No Facebook Page found. You must be an admin of a Page."); return redirect(url_for("accounts"))
     pg = pages[0]  # first Page the user manages
-    db().execute("UPDATE users SET fb_page_id=?, fb_page_name=?, fb_page_token=? WHERE id=?",
-                 (pg["id"], pg["name"], pg["access_token"], session["uid"])); db().commit()
+    users.update_one({"_id": ObjectId(session["uid"])},
+                     {"$set": {"fb_page_id": pg["id"], "fb_page_name": pg["name"],
+                               "fb_page_token": pg["access_token"]}})
     flash(f"Facebook Page connected: {pg['name']}")
     return redirect(url_for("accounts"))
 
@@ -289,12 +288,10 @@ def upload_facebook(u, p):
 @app.post("/disconnect/<platform>")
 @login_required
 def disconnect(platform):
-    if platform == "youtube":
-        db().execute("UPDATE users SET google_token=NULL WHERE id=?", (session["uid"],))
-    elif platform == "facebook":
-        db().execute("UPDATE users SET fb_page_id=NULL, fb_page_name=NULL, fb_page_token=NULL"
-                     " WHERE id=?", (session["uid"],))
-    db().commit()
+    fields = {"youtube": {"google_token": None},
+              "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None}}
+    if platform in fields:
+        users.update_one({"_id": ObjectId(session["uid"])}, {"$set": fields[platform]})
     return redirect(url_for("accounts"))
 
 
@@ -302,28 +299,30 @@ def disconnect(platform):
 UPLOADERS = {"youtube": upload_youtube, "facebook": upload_facebook}
 
 def run_due():
-    c = conn()
-    for p in c.execute("SELECT * FROM posts WHERE status='scheduled' AND publish_at<=?",
-                       (now_utc(),)).fetchall():
-        c.execute("UPDATE posts SET status='posting' WHERE id=?", (p["id"],)); c.commit()
-        u = c.execute("SELECT * FROM users WHERE id=?", (p["user_id"],)).fetchone()
-        res, plats = json.loads(p["results"] or "{}"), p["platforms"].split(",")
-        for plat in plats:
+    while True:
+        # Atomically claim one due post so it can never be posted twice.
+        p = posts.find_one_and_update({"status": "scheduled", "publish_at": {"$lte": now_utc()}},
+                                      {"$set": {"status": "posting"}},
+                                      return_document=ReturnDocument.AFTER)
+        if not p:
+            return
+        u = users.find_one({"_id": ObjectId(p["user_id"])}) or {}
+        res = p.get("results") or {}
+        for plat in p["platforms"]:
             if res.get(plat, {}).get("ok"):
                 continue  # already posted on an earlier attempt
             try:
                 res[plat] = {"ok": True, "link": UPLOADERS[plat](u, p)}
             except Exception as e:
                 res[plat] = {"ok": False, "error": str(e)[:300]}
-        done = all(res.get(x, {}).get("ok") for x in plats)
-        c.execute("UPDATE posts SET status=?, results=? WHERE id=?",
-                  ("done" if done else "failed", json.dumps(res), p["id"])); c.commit()
+        done = all(res.get(x, {}).get("ok") for x in p["platforms"])
+        posts.update_one({"_id": p["_id"]},
+                         {"$set": {"status": "done" if done else "failed", "results": res}})
         if done:
             try: os.remove(os.path.join(UPLOADS, p["filename"]))
             except OSError: pass
-    c.close()
 
-init_db()
+posts.update_many({"status": "posting"}, {"$set": {"status": "scheduled"}})  # recover after a restart
 sched = BackgroundScheduler(daemon=True)
 sched.add_job(run_due, "interval", seconds=30, max_instances=1, coalesce=True)
 sched.start()
