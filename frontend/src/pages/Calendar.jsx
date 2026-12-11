@@ -161,8 +161,11 @@ export default function Calendar() {
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.55fr_1fr]">
         {/* Month Grid */}
-        <div className="min-w-0 overflow-hidden rounded-2xl border border-line bg-line">
-          <div className="grid grid-cols-7 gap-px">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-line bg-line shadow-card">
+          <div
+            key={`${cur.getFullYear()}-${cur.getMonth()}`}
+            className="grid animate-panelSwap grid-cols-7 gap-px"
+          >
             {WEEKDAYS.map((d) => (
               <div
                 key={d}
@@ -185,7 +188,7 @@ export default function Calendar() {
                   key={+d}
                   onClick={() => setSel(d)}
                   aria-label={d.toDateString()}
-                  className={`relative flex min-h-[56px] min-w-0 flex-col overflow-hidden p-1.5 text-left transition sm:min-h-[96px] sm:p-2 ${
+                  className={`relative flex min-h-[56px] min-w-0 flex-col overflow-hidden p-1.5 text-left transition-all duration-150 ease-smooth sm:min-h-[96px] sm:p-2 ${
                     isOtherMonth ? "bg-bg text-mute/50" : "bg-panel text-ink hover:bg-elev/80"
                   } ${isSelected ? "z-10 bg-soft/45 ring-2 ring-inset ring-accent" : ""}`}
                 >
@@ -254,12 +257,15 @@ export default function Calendar() {
             </Link>
           </div>
 
-          <div className="mt-4 space-y-3">
+          <div key={chosenStr} className="mt-4 animate-panelSwap space-y-3">
             {selectedPosts.length > 0 ? (
               selectedPosts.map((p) => {
                 const entries = Object.entries(p.results || {});
                 return (
-                  <div key={p.id} className="rounded-xl border border-line/80 bg-bg/70 p-3.5">
+                  <div
+                    key={p.id}
+                    className="group rounded-xl border border-line/80 bg-bg/70 p-3.5 transition-colors duration-200 ease-smooth hover:border-mute/40"
+                  >
                     <div className="flex items-start gap-3">
                       <VideoTile id={p.id} size="sm" />
                       <div className="min-w-0 flex-1">

@@ -25,9 +25,13 @@ function ChannelCard({
   label,
   onDisconnect,
   busy,
+  delay = "0ms",
 }) {
   return (
-    <section className="card flex min-w-0 flex-col justify-between gap-5">
+    <section
+      style={{ "--d": delay }}
+      className="card card-hover flex min-w-0 animate-revealUp flex-col justify-between gap-5"
+    >
       <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3.5">
@@ -166,6 +170,7 @@ export default function Accounts() {
           label="Connect YouTube"
           onDisconnect={handleDisconnect}
           busy={busyPlatform === "youtube"}
+          delay="50ms"
         />
 
         <ChannelCard
@@ -184,10 +189,14 @@ export default function Accounts() {
           label="Connect Facebook Page"
           onDisconnect={handleDisconnect}
           busy={busyPlatform === "facebook"}
+          delay="120ms"
         />
       </div>
 
-      <section className="card-subtle mt-6 flex flex-col gap-3.5 sm:flex-row sm:items-start">
+      <section
+        style={{ "--d": "190ms" }}
+        className="card-subtle mt-6 flex animate-revealUp flex-col gap-3.5 sm:flex-row sm:items-start"
+      >
         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-elev text-accent">
           <ShieldCheck size={18} />
         </div>

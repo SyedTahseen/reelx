@@ -1,4 +1,5 @@
-import { Link, NavLink, Outlet } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { CalendarDays, LayoutDashboard, Link2, LogOut, Plus } from "lucide-react";
 import { useApp } from "./ctx.js";
 import { api } from "./api.js";
@@ -12,6 +13,11 @@ const NAV_ITEMS = [
 
 export default function Layout() {
   const { user, setUser, posts, toast } = useApp();
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [pathname]);
 
   const activeCount = posts.filter((p) => p.status === "scheduled" || p.status === "posting").length;
 
@@ -24,15 +30,17 @@ export default function Layout() {
   return (
     <div className="flex min-h-screen flex-col">
       {/* Clean Pipe-inspired Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/85 pt-[env(safe-area-inset-top)] backdrop-blur-xl transition-colors duration-200">
         <div className="mx-auto flex h-16 max-w-[1160px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
           {/* Left: Brand + Desktop Links */}
           <div className="flex min-w-0 items-center gap-7 lg:gap-10">
             <Link
               to="/"
-              className="flex shrink-0 items-center gap-2.5 font-display text-[17px] font-bold tracking-tight text-ink"
+              className="group flex shrink-0 items-center gap-2.5 font-display text-[17px] font-bold tracking-tight text-ink transition-opacity duration-200 hover:opacity-90"
             >
-              <Logo s={26} />
+              <span className="transition-transform duration-300 ease-smooth group-hover:scale-105">
+                <Logo s={26} />
+              </span>
               <span>Reelclock</span>
             </Link>
 
@@ -43,14 +51,14 @@ export default function Layout() {
                   to={to}
                   end={end}
                   className={({ isActive }) =>
-                    `inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-                      isActive ? "bg-elev text-ink" : "text-mute hover:text-ink"
+                    `inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-medium transition-all duration-200 ease-smooth ${
+                      isActive ? "bg-elev text-ink shadow-sm" : "text-mute hover:bg-elev/40 hover:text-ink"
                     }`
                   }
                 >
                   <span>{label}</span>
                   {to === "/" && activeCount > 0 && (
-                    <span className="rounded-full bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent">
+                    <span className="rounded-full bg-accent/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-accent transition-transform duration-200">
                       {activeCount}
                     </span>
                   )}
@@ -68,7 +76,7 @@ export default function Layout() {
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-medium text-mute transition hover:bg-elev/70 hover:text-ink sm:px-3"
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-medium text-mute transition-all duration-200 ease-smooth hover:bg-elev/70 hover:text-ink sm:px-3"
               aria-label="Log out"
               title="Log out"
             >
@@ -84,9 +92,9 @@ export default function Layout() {
         </div>
       </header>
 
-      {/* Main Content */}
+      {/* Main Content — smooth page transition on every route change */}
       <main className="mx-auto w-full max-w-[1160px] flex-1 px-4 pb-28 pt-6 sm:px-6 sm:pt-9 md:pb-16 lg:px-10 lg:pt-12">
-        <div className="animate-fadeUp">
+        <div key={pathname} className="animate-pageEnter">
           <Outlet />
         </div>
       </main>
@@ -103,7 +111,7 @@ export default function Layout() {
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition ${
+                `flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl py-1.5 text-[11px] font-semibold transition-all duration-200 ease-smooth active:scale-95 ${
                   isActive ? "text-ink" : "text-mute hover:text-ink"
                 }`
               }
@@ -111,8 +119,8 @@ export default function Layout() {
               {({ isActive }) => (
                 <>
                   <span
-                    className={`flex h-7 w-12 items-center justify-center rounded-full transition ${
-                      isActive ? "bg-elev text-white" : ""
+                    className={`flex h-7 w-12 items-center justify-center rounded-full transition-all duration-200 ease-smooth ${
+                      isActive ? "scale-105 bg-elev text-white" : ""
                     }`}
                   >
                     <Icon size={18} />

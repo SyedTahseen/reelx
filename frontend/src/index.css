@@ -53,7 +53,6 @@ body {
   padding-right: env(safe-area-inset-right);
 }
 
-/* Hide scrollbars cleanly on horizontally scrollable filter strips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -78,33 +77,39 @@ body {
 }
 
 @layer components {
-  /* High-contrast pill CTA — white on dark canvas, matte charcoal inside .light-card */
+  /* High-contrast pill CTA with tactile hover lift */
   .btn {
-    @apply inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full bg-btn px-5 py-2.5 text-center text-sm font-semibold text-btnfg transition duration-150 hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full bg-btn px-5 py-2.5 text-center text-sm font-semibold text-btnfg transition-all duration-200 ease-smooth hover:-translate-y-[1px] hover:opacity-95 hover:shadow-[0_10px_24px_-10px_rgba(255,255,255,0.28)] active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0 disabled:hover:shadow-none;
+  }
+  .light-card .btn {
+    @apply hover:shadow-[0_12px_24px_-10px_rgba(17,18,22,0.45)];
   }
   .btn-secondary {
-    @apply inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full border border-line bg-elev/90 px-4 py-2 text-center text-sm font-medium text-ink transition duration-150 hover:border-mute/40 hover:bg-elev active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full border border-line bg-elev/90 px-4 py-2 text-center text-sm font-medium text-ink transition-all duration-200 ease-smooth hover:-translate-y-[1px] hover:border-mute/45 hover:bg-elev active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0;
   }
   .btn-ghost {
-    @apply inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-line bg-transparent px-3.5 py-2 text-center text-sm font-medium text-mute transition duration-150 hover:border-mute/40 hover:bg-elev/60 hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-line bg-transparent px-3.5 py-2 text-center text-sm font-medium text-mute transition-all duration-200 ease-smooth hover:border-mute/45 hover:bg-elev/70 hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
   }
   .btn-danger {
-    @apply inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-bad/30 bg-bad/12 px-4 py-2 text-center text-sm font-semibold text-bad transition duration-150 hover:bg-bad/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-bad/30 bg-bad/12 px-4 py-2 text-center text-sm font-semibold text-bad transition-all duration-200 ease-smooth hover:-translate-y-[1px] hover:bg-bad/20 active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
   }
   .btn-sm {
     @apply min-h-[34px] px-3.5 py-1.5 text-xs;
   }
   .card {
-    @apply rounded-2xl border border-line bg-panel p-4 sm:p-6;
+    @apply rounded-2xl border border-line bg-panel p-4 shadow-card transition-[border-color,box-shadow,transform] duration-200 ease-smooth sm:p-6;
+  }
+  .card-hover {
+    @apply hover:-translate-y-0.5 hover:border-mute/35 hover:shadow-card-hover;
   }
   .card-subtle {
-    @apply rounded-2xl border border-line/80 bg-panel/70 p-4 sm:p-5;
+    @apply rounded-2xl border border-line/80 bg-panel/70 p-4 transition-colors duration-200 ease-smooth sm:p-5;
   }
   .inp {
-    @apply block w-full min-w-0 rounded-lg border border-line bg-bg px-3.5 py-2.5 text-base text-ink placeholder:text-mute/65 outline-none transition duration-150 focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-60 sm:text-sm;
+    @apply block w-full min-w-0 rounded-lg border border-line bg-bg px-3.5 py-2.5 text-base text-ink placeholder:text-mute/65 outline-none transition-all duration-200 ease-smooth focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-60 sm:text-sm;
   }
   .light-card .inp {
-    @apply border-[#dde1e8] bg-white text-[#111216] placeholder:text-[#9ca3af] focus:border-[#2563eb] focus:ring-[#2563eb]/20;
+    @apply border-[#dde1e8] bg-white text-[#111216] placeholder:text-[#9ca3af] hover:border-[#c3cad6] focus:border-[#2563eb] focus:ring-[#2563eb]/20;
   }
   .lbl {
     @apply mb-1.5 block text-xs font-medium text-mute;
@@ -115,8 +120,24 @@ body {
   .eyebrow {
     @apply inline-flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-mute;
   }
-  /* Signature Pipe-style blue gradient pedestal framing white form cards */
+  /* Signature Pipe-style blue gradient pedestal with subtle living ambient glow */
   .blue-pedestal {
-    @apply relative overflow-hidden rounded-2xl bg-gradient-to-b from-transparent via-[#102670]/85 to-[#2c88ff] px-3 pb-4 pt-2 sm:rounded-3xl sm:px-7 sm:pb-7 sm:pt-4 md:px-9 md:pb-9;
+    @apply relative overflow-hidden rounded-2xl px-3 pb-4 pt-2 sm:rounded-3xl sm:px-7 sm:pb-7 sm:pt-4 md:px-9 md:pb-9;
+  }
+  .blue-pedestal::before {
+    content: "";
+    @apply pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-b from-transparent via-[#102670]/85 to-[#2c88ff] animate-glowBreath;
+  }
+}
+
+/* Respect accessibility motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

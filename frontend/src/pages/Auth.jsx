@@ -65,7 +65,7 @@ export default function Auth({ mode }) {
       {/* Main Split Content */}
       <main className="mx-auto grid w-full max-w-[1160px] flex-1 grid-cols-1 items-center gap-10 px-4 pb-14 pt-6 sm:px-6 sm:pt-10 lg:grid-cols-12 lg:gap-12 lg:px-10 lg:py-14">
         {/* Left Editorial Column */}
-        <section className="min-w-0 lg:col-span-5">
+        <section className="min-w-0 animate-revealUp lg:col-span-5" style={{ "--d": "40ms" }}>
           <div className="eyebrow">{reg ? "Get started" : "Welcome back"}</div>
           <h1 className="mt-3.5 font-display text-[38px] font-semibold leading-[1.06] tracking-tight text-ink sm:text-5xl lg:text-[56px]">
             Schedule once.
@@ -89,7 +89,11 @@ export default function Auth({ mode }) {
 
           <ol className="mt-9 max-w-md space-y-3 border-t border-line/70 pt-7 text-sm text-mute">
             {STEPS.map((text, idx) => (
-              <li key={text} className="flex items-baseline gap-3.5">
+              <li
+                key={text}
+                style={{ "--d": `${120 + idx * 70}ms` }}
+                className="flex animate-revealUp items-baseline gap-3.5"
+              >
                 <span className="font-mono text-xs font-semibold text-ink">0{idx + 1}</span>
                 <span>{text}</span>
               </li>
@@ -98,11 +102,12 @@ export default function Auth({ mode }) {
         </section>
 
         {/* Right Floating White Form inside Blue Pedestal */}
-        <div className="min-w-0 lg:col-span-7">
+        <div className="min-w-0 animate-revealUp lg:col-span-7" style={{ "--d": "110ms" }}>
           <div className="blue-pedestal">
             <form
+              key={mode}
               onSubmit={submit}
-              className="light-card relative z-10 mx-auto w-full max-w-[480px] rounded-2xl bg-white p-5 shadow-2xl sm:p-7 md:p-8"
+              className="light-card relative z-10 mx-auto w-full max-w-[480px] animate-panelSwap rounded-2xl bg-white p-5 shadow-2xl sm:p-7 md:p-8"
             >
               <div className="mb-5">
                 <h2 className="font-display text-2xl font-semibold tracking-tight text-[#111216]">

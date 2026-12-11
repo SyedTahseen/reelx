@@ -78,11 +78,11 @@ export function VideoTile({ id, size = "md" }) {
 
   return (
     <div
-      className={`relative grid flex-none place-items-center overflow-hidden border border-white/10 ${dims} ${tile(
+      className={`relative grid flex-none place-items-center overflow-hidden border border-white/10 transition-transform duration-300 ease-smooth group-hover:scale-[1.03] ${dims} ${tile(
         id
       )}`}
     >
-      <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-black/30 backdrop-blur-sm ring-1 ring-white/25">
+      <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-black/30 backdrop-blur-sm ring-1 ring-white/25 transition-transform duration-300 ease-smooth group-hover:scale-110">
         <Play size={13} />
       </div>
     </div>
@@ -168,7 +168,7 @@ export function ToastViewport({ toasts, dismiss }) {
           <div
             key={t.id}
             role={t.type === "error" ? "alert" : "status"}
-            className={`pointer-events-auto flex animate-fadeUp items-start gap-3 rounded-xl border px-4 py-3 shadow-2xl backdrop-blur-md ${tone}`}
+            className={`pointer-events-auto flex animate-toastIn items-start gap-3 rounded-xl border px-4 py-3 shadow-2xl backdrop-blur-md ${tone}`}
           >
             <Icon size={18} className={`mt-0.5 shrink-0 ${iconTone}`} />
             <p className="flex-1 break-words text-sm font-medium leading-snug">{t.message}</p>
@@ -200,7 +200,7 @@ export function ConfirmDialog({ dialog, onClose }) {
   if (!dialog) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-modalBackdrop items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       onClick={() => onClose(false)}
     >
       <div
@@ -208,7 +208,7 @@ export function ConfirmDialog({ dialog, onClose }) {
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md animate-fadeUp rounded-2xl border border-line bg-panel p-6 shadow-2xl"
+        className="w-full max-w-md animate-modalEnter rounded-2xl border border-line bg-panel p-6 shadow-2xl"
       >
         <h3 id="confirm-dialog-title" className="font-display text-lg font-semibold text-ink">
           {dialog.title}

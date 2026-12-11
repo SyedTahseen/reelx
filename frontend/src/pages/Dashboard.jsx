@@ -63,7 +63,7 @@ function QueueRow({ p, reload }) {
   const resultEntries = Object.entries(p.results || {});
 
   return (
-    <article className="flex flex-col gap-3.5 border-t border-line/70 py-4 first:border-0 first:pt-2 sm:flex-row sm:items-center sm:gap-4">
+    <article className="group flex flex-col gap-3.5 rounded-xl border-t border-line/70 px-2 py-4 transition-colors duration-200 ease-smooth first:border-0 first:pt-2 hover:bg-elev/30 sm:flex-row sm:items-center sm:gap-4 sm:px-3">
       {/* Top row on mobile: Thumbnail + Title/Meta */}
       <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center">
         <VideoTile id={p.id} />
@@ -262,7 +262,8 @@ export default function Dashboard() {
         <button
           type="button"
           onClick={() => setFilter(filter === "upcoming" ? "all" : "upcoming")}
-          className={`card min-w-0 text-left transition hover:border-mute/40 ${
+          style={{ "--d": "40ms" }}
+          className={`card card-hover min-w-0 animate-revealUp text-left ${
             filter === "upcoming" ? "ring-1 ring-warn/60" : ""
           }`}
         >
@@ -281,7 +282,8 @@ export default function Dashboard() {
         <button
           type="button"
           onClick={() => setFilter(filter === "done" ? "all" : "done")}
-          className={`card min-w-0 text-left transition hover:border-mute/40 ${
+          style={{ "--d": "90ms" }}
+          className={`card card-hover min-w-0 animate-revealUp text-left ${
             filter === "done" ? "ring-1 ring-ok/60" : ""
           }`}
         >
@@ -300,7 +302,8 @@ export default function Dashboard() {
         <button
           type="button"
           onClick={() => setFilter(filter === "failed" ? "all" : "failed")}
-          className={`card min-w-0 text-left transition hover:border-mute/40 ${
+          style={{ "--d": "140ms" }}
+          className={`card card-hover min-w-0 animate-revealUp text-left ${
             filter === "failed" ? "ring-1 ring-bad/60" : ""
           }`}
         >
@@ -318,7 +321,10 @@ export default function Dashboard() {
           </div>
         </button>
 
-        <div className="card flex min-w-0 flex-col justify-between bg-gradient-to-br from-[#122254]/80 via-panel to-panel">
+        <div
+          style={{ "--d": "190ms" }}
+          className="card card-hover flex min-w-0 animate-revealUp flex-col justify-between bg-gradient-to-br from-[#122254]/80 via-panel to-panel"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-[11px] font-semibold uppercase tracking-wider text-accent">
               Next up
@@ -410,7 +416,7 @@ export default function Dashboard() {
             ))}
           </div>
 
-          <div className="mt-3">
+          <div key={filter} className="mt-3 animate-panelSwap">
             {visiblePosts.length > 0 ? (
               visiblePosts.map((p) => <QueueRow key={p.id} p={p} reload={loadPosts} />)
             ) : posts.length === 0 ? (
@@ -533,8 +539,8 @@ export default function Dashboard() {
                     <div className="flex h-24 w-full items-end">
                       <div
                         title={`${DAYS[i]}: ${n} video(s)`}
-                        style={{ height: `${pctHeight}%` }}
-                        className={`w-full rounded-md transition-all duration-300 ${
+                        style={{ height: `${pctHeight}%`, "--d": `${120 + i * 55}ms` }}
+                        className={`w-full origin-bottom animate-barRise rounded-md transition-all duration-300 ease-smooth ${
                           isToday
                             ? "bg-gradient-to-t from-[#1f4ce0] to-[#4f95ff]"
                             : n > 0

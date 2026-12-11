@@ -37,12 +37,12 @@ function PlatformToggle({ k, label, sub, icon, on, selected, onToggle, busy }) {
       disabled={!on || busy}
       onClick={() => onToggle(k)}
       aria-pressed={selected}
-      className={`flex min-w-0 items-center gap-3 rounded-xl border p-3 text-left transition ${
+      className={`flex min-w-0 items-center gap-3 rounded-xl border p-3 text-left transition-all duration-200 ease-smooth active:scale-[0.98] ${
         !on
           ? "cursor-not-allowed border-[#e5e7eb] bg-[#f9fafb] opacity-50"
           : selected
           ? "border-[#2563eb] bg-[#eff6ff] ring-1 ring-[#2563eb]"
-          : "border-[#dde1e8] bg-white hover:border-[#9ca3af]"
+          : "border-[#dde1e8] bg-white hover:-translate-y-[1px] hover:border-[#9ca3af]"
       }`}
     >
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-white">
@@ -53,13 +53,13 @@ function PlatformToggle({ k, label, sub, icon, on, selected, onToggle, busy }) {
         <div className="truncate text-xs text-[#6b7280]">{sub}</div>
       </div>
       <div
-        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition ${
+        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ease-smooth ${
           selected
-            ? "border-[#2563eb] bg-[#2563eb] text-white"
-            : "border-[#cbd5e1] bg-white text-transparent"
+            ? "scale-100 border-[#2563eb] bg-[#2563eb] text-white"
+            : "scale-95 border-[#cbd5e1] bg-white text-transparent"
         }`}
       >
-        <Check size={12} strokeWidth={3} />
+        <Check size={12} strokeWidth={3} className={`transition-transform duration-200 ${selected ? "scale-100" : "scale-0"}`} />
       </div>
     </button>
   );
@@ -188,7 +188,7 @@ export default function NewVideo() {
         />
       </div>
 
-      <div className="order-3 min-w-0 space-y-5 lg:col-span-5 lg:col-start-1 lg:row-start-2">
+      <div className="order-3 min-w-0 animate-revealUp space-y-5 lg:col-span-5 lg:col-start-1 lg:row-start-2" style={{ "--d": "110ms" }}>
         {/* Live Preview Card */}
         <section className="card">
           <div className="mb-3 flex items-center justify-between gap-2">
@@ -275,7 +275,7 @@ export default function NewVideo() {
       </div>
 
       {/* Right Column: Floating White Form inside Pipe-style Blue Gradient Pedestal */}
-      <div className="order-2 min-w-0 lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1">
+      <div className="order-2 min-w-0 animate-revealUp lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1" style={{ "--d": "60ms" }}>
         <div className="blue-pedestal">
           <form
             onSubmit={submit}
@@ -300,9 +300,9 @@ export default function NewVideo() {
                     setDragOver(false);
                     if (!busy && e.dataTransfer.files?.[0]) acceptFile(e.dataTransfer.files[0]);
                   }}
-                  className={`relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-7 text-center transition ${
+                  className={`relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-7 text-center transition-all duration-200 ease-smooth ${
                     dragOver
-                      ? "border-[#2563eb] bg-[#eff6ff]"
+                      ? "scale-[1.01] border-[#2563eb] bg-[#eff6ff] shadow-md"
                       : "border-[#bfdbfe] bg-[#f8fbff] hover:border-[#2563eb]"
                   }`}
                 >
@@ -323,7 +323,7 @@ export default function NewVideo() {
                   <p className="mt-0.5 text-xs text-[#6b7280]">Up to 4 GB per upload</p>
                 </div>
               ) : (
-                <div className="flex items-center gap-3 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] p-3.5">
+                <div className="flex animate-panelSwap items-center gap-3 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] p-3.5">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2563eb] text-white">
                     <FileVideo size={18} />
                   </div>
