@@ -1,11 +1,11 @@
 import { useEffect } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { CalendarDays, LayoutList, Link2, LogOut, Plus } from "lucide-react";
+import { CalendarDays, LayoutList, Link2, LogOut, Plus, Shield } from "lucide-react";
 import { useApp } from "./ctx.js";
 import { api } from "./api.js";
 import { Logo } from "./ui.jsx";
 
-const NAV_ITEMS = [
+const BASE_NAV_ITEMS = [
   { to: "/", label: "Schedule", icon: LayoutList, end: true },
   { to: "/calendar", label: "Calendar", icon: CalendarDays },
   { to: "/accounts", label: "Accounts", icon: Link2 },
@@ -14,6 +14,14 @@ const NAV_ITEMS = [
 export default function Layout() {
   const { user, setUser, toast } = useApp();
   const { pathname } = useLocation();
+
+  const navItems =
+    user.role === "admin"
+      ? [
+          ...BASE_NAV_ITEMS,
+          { to: "/admin", label: "Admin", icon: Shield, badge: user.pending_users_count || 0 },
+        ]
+      : BASE_NAV_ITEMS;
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -40,18 +48,23 @@ export default function Layout() {
             </Link>
 
             <nav className="hidden items-center gap-6 md:flex" aria-label="Primary navigation">
-              {NAV_ITEMS.map(({ to, label, end }) => (
+              {navItems.map(({ to, label, end, badge }) => (
                 <NavLink
                   key={to}
                   to={to}
                   end={end}
                   className={({ isActive }) =>
-                    `text-[13px] font-medium transition-colors duration-150 ${
+                    `inline-flex items-center gap-1.5 text-[13px] font-medium transition-colors duration-150 ${
                       isActive ? "text-ink" : "text-mute hover:text-ink"
                     }`
                   }
                 >
-                  {label}
+                  <span>{label}</span>
+                  {badge > 0 && (
+                    <span className="rounded-full bg-warn/20 px-1.5 py-0.5 font-mono text-[10px] leading-none text-warn">
+                      {badge}
+                    </span>
+                  )}
                 </NavLink>
               ))}
             </nav>
@@ -97,7 +110,7 @@ export default function Layout() {
             <span>Scheduled video publishing for YouTube and Facebook</span>
           </div>
           <div className="flex items-center gap-5">
-            {NAV_ITEMS.map(({ to, label }) => (
+            {navItems.map(({ to, label }) => (
               <Link key={to} to={to} className="transition-colors hover:text-ink">
                 {label}
               </Link>
@@ -111,19 +124,30 @@ export default function Layout() {
         aria-label="Mobile navigation"
         className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-night/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
       >
-        <div className="mx-auto grid max-w-md grid-cols-3 px-2 py-1">
-          {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+        <div
+          className={`mx-auto grid max-w-md px-2 py-1 ${
+            navItems.length === 4 ? "grid-cols-4" : "grid-cols-3"
+          }`}
+        >
+          {navItems.map(({ to, label, icon: Icon, end, badge }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex min-h-[48px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150 ${
+                `relative flex min-h-[48px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150 ${
                   isActive ? "text-ink" : "text-subtle hover:text-mute"
                 }`
               }
             >
-              <Icon size={18} strokeWidth={1.8} />
+              <span className="relative">
+                <Icon size={18} strokeWidth={1.8} />
+                {badge > 0 && (
+                  <span className="absolute -right-2 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-warn px-1 font-mono text-[9px] font-semibold text-night">
+                    {badge > 9 ? "9+" : badge}
+                  </span>
+                )}
+              </span>
               <span>{label}</span>
             </NavLink>
           ))}

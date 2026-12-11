@@ -14,7 +14,7 @@ const STEPS = [
 export default function Auth({ mode }) {
   const { setUser, toast } = useApp();
   const reg = mode === "register";
-  const [f, setF] = useState({ username: "", password: "", invite: "" });
+  const [f, setF] = useState({ username: "", password: "" });
   const [showPw, setShowPw] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,7 +28,16 @@ export default function Auth({ mode }) {
     try {
       const u = await (reg ? api.register(f) : api.login(f));
       setUser(u);
-      toast(reg ? `Account created. Welcome, ${u.username}.` : `Signed in as ${u.username}.`);
+      if (reg) {
+        toast(
+          u.status === "pending"
+            ? "Account created. Waiting for administrator approval."
+            : `Account created. Welcome, ${u.username}.`,
+          u.status === "pending" ? "info" : "success"
+        );
+      } else {
+        toast(`Signed in as ${u.username}.`);
+      }
     } catch (x) {
       setErr(x.message);
       setBusy(false);
@@ -109,7 +118,9 @@ export default function Auth({ mode }) {
                   {reg ? "Create your account" : "Sign in"}
                 </h2>
                 <p className="mt-1 text-[13px] text-[#666c78]">
-                  {reg ? "You need an invite code to create an account." : "Sign in to manage your video schedule."}
+                  {reg
+                    ? "Sign up for an account. An administrator will approve access."
+                    : "Sign in to manage your video schedule."}
                 </p>
               </div>
 
@@ -162,22 +173,12 @@ export default function Auth({ mode }) {
                       {showPw ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
                   </div>
+                  {reg && (
+                    <p className="mt-1.5 text-[11px] text-[#666c78]">
+                      Minimum 6 characters. New accounts require admin approval before scheduling.
+                    </p>
+                  )}
                 </div>
-
-                {reg && (
-                  <div>
-                    <label className="lbl" htmlFor="i">
-                      Invite code*
-                    </label>
-                    <input
-                      id="i"
-                      className="inp"
-                      value={f.invite}
-                      onChange={set("invite")}
-                      required
-                    />
-                  </div>
-                )}
               </div>
 
               <button className="btn mt-6 w-full py-2.5" disabled={busy}>

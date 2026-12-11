@@ -69,6 +69,9 @@ const STATUS_MAP = {
   failed: { dot: "bg-bad", text: "text-bad", label: "Failed" },
   connected: { dot: "bg-ok", text: "text-ink", label: "Connected" },
   disconnected: { dot: "bg-subtle", text: "text-mute", label: "Not connected" },
+  pending: { dot: "bg-warn", text: "text-warn", label: "Pending" },
+  approved: { dot: "bg-ok", text: "text-ink", label: "Approved" },
+  suspended: { dot: "bg-bad", text: "text-bad", label: "Suspended" },
 };
 
 export function Badge({ s }) {

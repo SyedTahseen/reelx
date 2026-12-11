@@ -38,6 +38,13 @@ export const api = {
     const qs = p.toString();
     return req(`/api/drive/files${qs ? `?${qs}` : ""}`);
   },
+  adminOverview: () => req("/api/admin/overview"),
+  adminCreateUser: (b) => req("/api/admin/users", send("POST", b)),
+  adminUpdateUser: (id, b) => req(`/api/admin/users/${id}`, send("PATCH", b)),
+  adminDeleteUser: (id) => req(`/api/admin/users/${id}`, { method: "DELETE" }),
+  adminDisconnectUser: (id, platform) => req(`/api/admin/users/${id}/disconnect/${platform}`, { method: "POST" }),
+  adminDeletePost: (id) => req(`/api/admin/posts/${id}`, { method: "DELETE" }),
+  adminRetryPost: (id) => req(`/api/admin/posts/${id}/retry`, { method: "POST" }),
 };
 
 function sendForm(method, url, form, onProgress) {

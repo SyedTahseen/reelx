@@ -43,6 +43,7 @@ GOOGLE_SCOPES = [
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 YT_READ_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 FB_API = "v19.0"
+ADMIN_USERNAME = (E("ADMIN_USERNAME") or "").strip().lower()
 
 app = Flask(__name__, static_folder=None)
 app.secret_key = E("SECRET_KEY", "dev-only-change-me")
@@ -61,6 +62,31 @@ posts.create_index([("status", 1), ("publish_at", 1)])
 posts.create_index("user_id")
 
 
+def now_utc():
+    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def ensure_admin_bootstrap():
+    """Migrate legacy users without role/status and ensure at least one admin exists."""
+    users.update_many({"status": {"$exists": False}}, {"$set": {"status": "approved"}})
+    users.update_many({"role": {"$exists": False}}, {"$set": {"role": "user"}})
+    if ADMIN_USERNAME:
+        users.update_one(
+            {"username": ADMIN_USERNAME},
+            {"$set": {"role": "admin", "status": "approved"}},
+        )
+    if users.count_documents({"role": "admin"}) == 0:
+        first = users.find_one({}, sort=[("_id", 1)])
+        if first:
+            users.update_one(
+                {"_id": first["_id"]},
+                {"$set": {"role": "admin", "status": "approved"}},
+            )
+
+
+ensure_admin_bootstrap()
+
+
 def doc(d):
     """Add template-friendly fields to a Mongo document."""
     if d:
@@ -69,8 +95,12 @@ def doc(d):
     return d
 
 
-def now_utc():
-    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+def is_admin(u):
+    return bool(u) and u.get("role") == "admin"
+
+
+def is_approved(u):
+    return bool(u) and (is_admin(u) or u.get("status") == "approved")
 
 
 def parse_publish_utc(raw):
@@ -234,7 +264,7 @@ def download_drive_video(u, file_id_or_url):
     return saved_name, orig_name
 
 
-# ---------- accounts & JSON API ----------
+# ---------- accounts & auth guards ----------
 def err(msg, code=400):
     return jsonify(error=msg), code
 
@@ -248,7 +278,7 @@ def me():
     return g.me
 
 
-def login_required(f):  # for /api routes: answer 401 JSON
+def login_required(f):
     @wraps(f)
     def wrap(*a, **k):
         if not me():
@@ -257,20 +287,58 @@ def login_required(f):  # for /api routes: answer 401 JSON
     return wrap
 
 
-def page_login_required(f):  # for browser redirects (OAuth)
+def approved_required(f):
     @wraps(f)
     def wrap(*a, **k):
-        if not me():
-            return redirect("/login")
+        u = me()
+        if not u:
+            return err("Please log in.", 401)
+        if not is_approved(u):
+            msg = (
+                "Your account has been suspended. Contact an administrator."
+                if u.get("status") == "suspended"
+                else "Your account is awaiting administrator approval."
+            )
+            return err(msg, 403)
         return f(*a, **k)
     return wrap
 
 
-def user_json(u):
+def admin_required(f):
+    @wraps(f)
+    def wrap(*a, **k):
+        u = me()
+        if not u:
+            return err("Please log in.", 401)
+        if not is_admin(u):
+            return err("Administrator access required.", 403)
+        return f(*a, **k)
+    return wrap
+
+
+def page_approved_required(f):
+    @wraps(f)
+    def wrap(*a, **k):
+        u = me()
+        if not u:
+            return redirect("/login")
+        if not is_approved(u):
+            return redirect("/")
+        return f(*a, **k)
+    return wrap
+
+
+def user_json(u, include_admin_meta=False):
     scopes = google_scopes_of(u)
-    return {
+    role = u.get("role", "user")
+    status = "approved" if role == "admin" else u.get("status", "pending")
+    data = {
+        "id": str(u["_id"]),
         "username": u["username"],
+        "role": role,
+        "status": status,
         "created_at": u.get("created_at"),
+        "last_login_at": u.get("last_login_at"),
         "youtube": bool(u.get("google_token")),
         "drive": bool(u.get("google_token")) and (DRIVE_SCOPE in scopes),
         "yt_read": bool(u.get("google_token")) and (YT_READ_SCOPE in scopes),
@@ -279,11 +347,15 @@ def user_json(u):
         "fb_page_name": u.get("fb_page_name"),
         "fb_page": u.get("fb_page"),
     }
+    if include_admin_meta and role == "admin":
+        data["pending_users_count"] = users.count_documents({"status": "pending", "role": {"$ne": "admin"}})
+    return data
 
 
-def post_json(p):
-    return {
+def post_json(p, owner_username=None):
+    out = {
         "id": str(p["_id"]),
+        "user_id": p.get("user_id"),
         "title": p["title"],
         "description": p.get("description", ""),
         "platforms": p["platforms"],
@@ -293,16 +365,19 @@ def post_json(p):
         "source": p.get("source", "upload"),
         "original_name": p.get("original_name") or p.get("filename", ""),
     }
+    if owner_username is not None:
+        out["owner_username"] = owner_username
+    return out
 
 
 @app.get("/api/me")
 @login_required
 def api_me():
-    return jsonify(user_json(me()))
+    return jsonify(user_json(me(), include_admin_meta=True))
 
 
 @app.post("/api/accounts/refresh")
-@login_required
+@approved_required
 def api_refresh_accounts():
     u = me()
     updates = {}
@@ -322,7 +397,7 @@ def api_refresh_accounts():
     if updates:
         users.update_one({"_id": u["_id"]}, {"$set": updates})
         u.update(updates)
-    return jsonify(user_json(u))
+    return jsonify(user_json(u, include_admin_meta=True))
 
 
 @app.post("/api/login")
@@ -330,25 +405,41 @@ def api_login():
     d = request.get_json(silent=True) or {}
     u = users.find_one({"username": str(d.get("username", "")).strip().lower()})
     if u and check_password_hash(u["pw"], str(d.get("password", ""))):
+        now = now_utc()
+        users.update_one({"_id": u["_id"]}, {"$set": {"last_login_at": now}})
+        u["last_login_at"] = now
         session.permanent = True
         session["uid"] = str(u["_id"])
-        return jsonify(user_json(u))
+        return jsonify(user_json(u, include_admin_meta=True))
     return err("Wrong username or password.", 401)
 
 
 @app.post("/api/register")
 def api_register():
     d = request.get_json(silent=True) or {}
-    name, pw = str(d.get("username", "")).strip().lower(), str(d.get("password", ""))
-    if d.get("invite") != E("INVITE_CODE", "letmein"):
-        return err("That invite code is not valid.")
-    if len(name) < 3 or len(pw) < 6:
-        return err("Username needs 3+ characters and password 6+.")
+    name = str(d.get("username", "")).strip().lower()
+    pw = str(d.get("password", ""))
+    if not re.fullmatch(r"[a-z0-9._-]{3,32}", name):
+        return err("Username must be 3–32 characters (letters, numbers, ., _, -).")
+    if len(pw) < 6:
+        return err("Password must be at least 6 characters.")
+
+    # First user ever (or configured ADMIN_USERNAME) becomes admin & approved automatically.
+    # All subsequent public signups start as pending until approved by an admin.
+    first_user = users.count_documents({}) == 0
+    make_admin = first_user or (bool(ADMIN_USERNAME) and name == ADMIN_USERNAME)
+    role = "admin" if make_admin else "user"
+    status = "approved" if make_admin else "pending"
+    now = now_utc()
+
     try:
         r = users.insert_one({
             "username": name,
             "pw": generate_password_hash(pw),
-            "created_at": now_utc(),
+            "role": role,
+            "status": status,
+            "created_at": now,
+            "last_login_at": now,
             "google_token": None,
             "yt_channel": None,
             "fb_page_id": None,
@@ -357,10 +448,11 @@ def api_register():
             "fb_page": None,
         })
     except DuplicateKeyError:
-        return err("That username is taken.")
+        return err("That username is already taken.")
+
     session.permanent = True
     session["uid"] = str(r.inserted_id)
-    return jsonify(user_json(users.find_one({"_id": r.inserted_id})))
+    return jsonify(user_json(users.find_one({"_id": r.inserted_id}), include_admin_meta=True))
 
 
 @app.post("/api/logout")
@@ -369,15 +461,16 @@ def api_logout():
     return jsonify(ok=True)
 
 
+# ---------- User Posts ----------
 @app.get("/api/posts")
-@login_required
+@approved_required
 def api_posts():
     rows = posts.find({"user_id": session["uid"]}).sort("publish_at", 1)
     return jsonify([post_json(p) for p in rows])
 
 
 @app.post("/api/posts")
-@login_required
+@approved_required
 def api_new_post():
     u = me()
     f = request.files.get("video")
@@ -440,7 +533,7 @@ def own_post(pid):
 
 
 @app.route("/api/posts/<pid>", methods=["PATCH", "PUT"])
-@login_required
+@approved_required
 def api_update_post(pid):
     u = me()
     p = own_post(pid)
@@ -536,7 +629,7 @@ def api_update_post(pid):
 
 
 @app.delete("/api/posts/<pid>")
-@login_required
+@approved_required
 def api_delete_post(pid):
     p = own_post(pid)
     if not p:
@@ -552,7 +645,7 @@ def api_delete_post(pid):
 
 
 @app.post("/api/posts/<pid>/retry")
-@login_required
+@approved_required
 def api_retry_post(pid):
     p = own_post(pid)
     if not p or p["status"] != "failed":
@@ -563,9 +656,248 @@ def api_retry_post(pid):
     return jsonify(ok=True)
 
 
+# ---------- Admin Panel API ----------
+@app.get("/api/admin/overview")
+@admin_required
+def api_admin_overview():
+    all_users = list(users.find({}).sort("_id", -1))
+    all_posts = list(posts.find({}).sort("publish_at", -1))
+
+    user_map = {}
+    counts_by_uid = {}
+    for p in all_posts:
+        uid = p.get("user_id")
+        c = counts_by_uid.setdefault(uid, {"total": 0, "scheduled": 0, "done": 0, "failed": 0})
+        c["total"] += 1
+        st = p.get("status")
+        if st in ("scheduled", "posting"):
+            c["scheduled"] += 1
+        elif st == "done":
+            c["done"] += 1
+        elif st == "failed":
+            c["failed"] += 1
+
+    users_out = []
+    for u in all_users:
+        uid = str(u["_id"])
+        user_map[uid] = u["username"]
+        uj = user_json(u)
+        uj["post_counts"] = counts_by_uid.get(uid, {"total": 0, "scheduled": 0, "done": 0, "failed": 0})
+        users_out.append(uj)
+
+    # Sort pending users to the top for quick approval
+    status_order = {"pending": 0, "approved": 1, "suspended": 2}
+    users_out.sort(key=lambda x: status_order.get(x["status"], 3))
+
+    posts_out = [post_json(p, owner_username=user_map.get(p.get("user_id"), "unknown")) for p in all_posts]
+
+    stats = {
+        "total_users": len(users_out),
+        "pending_users": sum(1 for u in users_out if u["status"] == "pending"),
+        "approved_users": sum(1 for u in users_out if u["status"] == "approved"),
+        "suspended_users": sum(1 for u in users_out if u["status"] == "suspended"),
+        "admins": sum(1 for u in users_out if u["role"] == "admin"),
+        "connected_youtube": sum(1 for u in users_out if u["youtube"]),
+        "connected_facebook": sum(1 for u in users_out if u["facebook"]),
+        "total_posts": len(posts_out),
+        "scheduled_posts": sum(1 for p in posts_out if p["status"] in ("scheduled", "posting")),
+        "done_posts": sum(1 for p in posts_out if p["status"] == "done"),
+        "failed_posts": sum(1 for p in posts_out if p["status"] == "failed"),
+    }
+    return jsonify({"stats": stats, "users": users_out, "posts": posts_out})
+
+
+@app.post("/api/admin/users")
+@admin_required
+def api_admin_create_user():
+    d = request.get_json(silent=True) or {}
+    name = str(d.get("username", "")).strip().lower()
+    pw = str(d.get("password", ""))
+    role = d.get("role", "user")
+    status = d.get("status", "approved")
+
+    if not re.fullmatch(r"[a-z0-9._-]{3,32}", name):
+        return err("Username must be 3–32 characters (letters, numbers, ., _, -).")
+    if len(pw) < 6:
+        return err("Password must be at least 6 characters.")
+    if role not in ("user", "admin"):
+        return err("Invalid role.")
+    if status not in ("pending", "approved", "suspended"):
+        return err("Invalid status.")
+    if role == "admin":
+        status = "approved"
+
+    try:
+        r = users.insert_one({
+            "username": name,
+            "pw": generate_password_hash(pw),
+            "role": role,
+            "status": status,
+            "created_at": now_utc(),
+            "last_login_at": None,
+            "google_token": None,
+            "yt_channel": None,
+            "fb_page_id": None,
+            "fb_page_name": None,
+            "fb_page_token": None,
+            "fb_page": None,
+        })
+    except DuplicateKeyError:
+        return err("That username is already taken.")
+
+    created = users.find_one({"_id": r.inserted_id})
+    uj = user_json(created)
+    uj["post_counts"] = {"total": 0, "scheduled": 0, "done": 0, "failed": 0}
+    return jsonify(uj), 201
+
+
+@app.patch("/api/admin/users/<uid>")
+@admin_required
+def api_admin_update_user(uid):
+    try:
+        oid = ObjectId(uid)
+    except InvalidId:
+        return err("User not found.", 404)
+
+    target = users.find_one({"_id": oid})
+    if not target:
+        return err("User not found.", 404)
+
+    d = request.get_json(silent=True) or {}
+    updates = {}
+    is_self = str(target["_id"]) == session["uid"]
+
+    if "status" in d:
+        st = d["status"]
+        if st not in ("pending", "approved", "suspended"):
+            return err("Invalid status.")
+        if is_self and st != "approved":
+            return err("You cannot suspend or unapprove your own admin account.")
+        updates["status"] = st
+
+    if "role" in d:
+        rl = d["role"]
+        if rl not in ("user", "admin"):
+            return err("Invalid role.")
+        if is_self and rl != "admin":
+            return err("You cannot remove your own admin role.")
+        if target.get("role") == "admin" and rl != "admin":
+            if users.count_documents({"role": "admin"}) <= 1:
+                return err("At least one admin account is required.")
+        updates["role"] = rl
+        if rl == "admin":
+            updates["status"] = "approved"
+
+    if "password" in d and str(d["password"]).strip():
+        pw = str(d["password"])
+        if len(pw) < 6:
+            return err("Password must be at least 6 characters.")
+        updates["pw"] = generate_password_hash(pw)
+
+    if not updates:
+        return err("No changes specified.")
+
+    updated = users.find_one_and_update(
+        {"_id": oid},
+        {"$set": updates},
+        return_document=ReturnDocument.AFTER,
+    )
+    return jsonify(user_json(updated))
+
+
+@app.delete("/api/admin/users/<uid>")
+@admin_required
+def api_admin_delete_user(uid):
+    try:
+        oid = ObjectId(uid)
+    except InvalidId:
+        return err("User not found.", 404)
+
+    if str(oid) == session["uid"]:
+        return err("You cannot delete your own admin account.")
+
+    target = users.find_one({"_id": oid})
+    if not target:
+        return err("User not found.", 404)
+    if target.get("role") == "admin" and users.count_documents({"role": "admin"}) <= 1:
+        return err("Cannot delete the last admin account.")
+
+    user_posts = list(posts.find({"user_id": uid}))
+    if any(p.get("status") == "posting" for p in user_posts):
+        return err("Wait for this user's active upload to finish before deleting.")
+
+    for p in user_posts:
+        try:
+            os.remove(os.path.join(UPLOADS, p["filename"]))
+        except OSError:
+            pass
+    posts.delete_many({"user_id": uid})
+    users.delete_one({"_id": oid})
+    return jsonify(ok=True)
+
+
+@app.post("/api/admin/users/<uid>/disconnect/<platform>")
+@admin_required
+def api_admin_disconnect_user_platform(uid, platform):
+    try:
+        oid = ObjectId(uid)
+    except InvalidId:
+        return err("User not found.", 404)
+    fields = {
+        "youtube": {"google_token": None, "yt_channel": None},
+        "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None},
+    }
+    if platform not in fields:
+        return err("Unknown platform.", 404)
+    updated = users.find_one_and_update(
+        {"_id": oid},
+        {"$set": fields[platform]},
+        return_document=ReturnDocument.AFTER,
+    )
+    if not updated:
+        return err("User not found.", 404)
+    return jsonify(user_json(updated))
+
+
+@app.delete("/api/admin/posts/<pid>")
+@admin_required
+def api_admin_delete_post(pid):
+    try:
+        oid = ObjectId(pid)
+    except InvalidId:
+        return err("Not found.", 404)
+    p = posts.find_one({"_id": oid})
+    if not p:
+        return err("Not found.", 404)
+    if p["status"] == "posting":
+        return err("This video is uploading right now.")
+    try:
+        os.remove(os.path.join(UPLOADS, p["filename"]))
+    except OSError:
+        pass
+    posts.delete_one({"_id": oid})
+    return jsonify(ok=True)
+
+
+@app.post("/api/admin/posts/<pid>/retry")
+@admin_required
+def api_admin_retry_post(pid):
+    try:
+        oid = ObjectId(pid)
+    except InvalidId:
+        return err("Not found.", 404)
+    p = posts.find_one({"_id": oid})
+    if not p or p["status"] != "failed":
+        return err("Nothing to retry.", 404)
+    if not os.path.exists(os.path.join(UPLOADS, p["filename"])):
+        return err("The video file is missing on disk.")
+    posts.update_one({"_id": oid}, {"$set": {"status": "scheduled"}})
+    return jsonify(ok=True)
+
+
 # ---------- Google Drive Browser ----------
 @app.get("/api/drive/files")
-@login_required
+@approved_required
 def api_drive_files():
     u = me()
     if not u.get("google_token"):
@@ -621,7 +953,7 @@ def gflow():
 
 
 @app.route("/connect/google")
-@page_login_required
+@page_approved_required
 def connect_google():
     flow = gflow()
     url, state = flow.authorization_url(
@@ -634,7 +966,7 @@ def connect_google():
 
 
 @app.route("/google/callback")
-@page_login_required
+@page_approved_required
 def google_callback():
     if request.args.get("state") != session.get("g_state") or "error" in request.args:
         return redirect("/accounts?error=Google+connection+was+cancelled")
@@ -665,7 +997,7 @@ def upload_youtube(u, p):
 
 # ---------- Facebook Page ----------
 @app.route("/connect/facebook")
-@page_login_required
+@page_approved_required
 def connect_facebook():
     session["fb_state"] = uuid.uuid4().hex
     q = requests.Request("GET", f"https://www.facebook.com/{FB_API}/dialog/oauth", params={
@@ -676,7 +1008,7 @@ def connect_facebook():
 
 
 @app.route("/facebook/callback")
-@page_login_required
+@page_approved_required
 def facebook_callback():
     if request.args.get("state") != session.get("fb_state") or "code" not in request.args:
         return redirect("/accounts?error=Facebook+connection+was+cancelled")
@@ -691,7 +1023,7 @@ def facebook_callback():
                          params={"access_token": r.get("access_token", "")}).json().get("data", [])
     if not pages:
         return redirect("/accounts?error=No+Facebook+Page+found.+You+must+be+an+admin+of+a+Page")
-    pg = pages[0]  # first Page the user manages
+    pg = pages[0]
     fb_info = fetch_facebook_page(pg["id"], pg["access_token"]) or {
         "id": pg["id"],
         "name": pg["name"],
@@ -723,7 +1055,7 @@ def upload_facebook(u, p):
 
 
 @app.post("/api/disconnect/<platform>")
-@login_required
+@approved_required
 def disconnect(platform):
     fields = {
         "youtube": {"google_token": None, "yt_channel": None},
@@ -732,7 +1064,7 @@ def disconnect(platform):
     if platform not in fields:
         return err("Unknown platform.", 404)
     users.update_one({"_id": ObjectId(session["uid"])}, {"$set": fields[platform]})
-    return jsonify(user_json(users.find_one({"_id": ObjectId(session["uid"])})))
+    return jsonify(user_json(users.find_one({"_id": ObjectId(session["uid"])}), include_admin_meta=True))
 
 
 # ---------- scheduler ----------
@@ -749,6 +1081,11 @@ def run_due():
             return
         u = users.find_one({"_id": ObjectId(p["user_id"])}) or {}
         res = p.get("results") or {}
+        if not is_approved(u):
+            for plat in p["platforms"]:
+                res[plat] = {"ok": False, "error": "Account is not approved to publish."}
+            posts.update_one({"_id": p["_id"]}, {"$set": {"status": "failed", "results": res}})
+            continue
         for plat in p["platforms"]:
             if res.get(plat, {}).get("ok"):
                 continue  # already posted on an earlier attempt

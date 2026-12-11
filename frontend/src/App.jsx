@@ -8,6 +8,8 @@ import Dashboard from "./pages/Dashboard.jsx";
 import NewVideo from "./pages/NewVideo.jsx";
 import Calendar from "./pages/Calendar.jsx";
 import Accounts from "./pages/Accounts.jsx";
+import Admin from "./pages/Admin.jsx";
+import PendingAccess from "./pages/PendingAccess.jsx";
 import { ConfirmDialog, Logo, ToastViewport } from "./ui.jsx";
 
 export default function App() {
@@ -16,6 +18,8 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
   const [dialog, setDialog] = useState(null);
   const dialogResolver = useRef(null);
+
+  const isApproved = Boolean(user && (user.role === "admin" || user.status === "approved"));
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -54,18 +58,22 @@ export default function App() {
         .then(setPosts)
         .catch((e) => {
           if (e.status === 401) setUser(null);
+          else if (e.status === 403) api.me().then(setUser).catch(() => setUser(null));
         }),
     []
   );
 
   useEffect(() => {
-    if (!user) return;
+    if (!isApproved) {
+      setPosts([]);
+      return;
+    }
     loadPosts();
     const t = setInterval(() => {
       if (!document.hidden) loadPosts();
     }, 5000);
     return () => clearInterval(t);
-  }, [user?.username, loadPosts]);
+  }, [user?.username, isApproved, loadPosts]);
 
   if (user === undefined) {
     return (
@@ -87,12 +95,15 @@ export default function App() {
             <Route path="/register" element={<Auth mode="register" />} />
             <Route path="*" element={<Navigate to="/login" replace />} />
           </>
+        ) : !isApproved ? (
+          <Route path="*" element={<PendingAccess />} />
         ) : (
           <Route element={<Layout />}>
             <Route index element={<Dashboard />} />
             <Route path="new" element={<NewVideo />} />
             <Route path="calendar" element={<Calendar />} />
             <Route path="accounts" element={<Accounts />} />
+            <Route path="admin" element={<Admin />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         )}
