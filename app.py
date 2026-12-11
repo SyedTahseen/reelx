@@ -44,6 +44,7 @@ DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 YT_READ_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 FB_API = "v19.0"
 ADMIN_USERNAME = (E("ADMIN_USERNAME") or "").strip().lower()
+ADMIN_PASSWORD = (E("ADMIN_PASSWORD") or "").strip()
 
 app = Flask(__name__, static_folder=None)
 app.secret_key = E("SECRET_KEY", "dev-only-change-me")
@@ -67,14 +68,36 @@ def now_utc():
 
 
 def ensure_admin_bootstrap():
-    """Migrate legacy users without role/status and ensure at least one admin exists."""
+    """Migrate legacy users, seed/sync configured admin credentials, and ensure an admin exists."""
     users.update_many({"status": {"$exists": False}}, {"$set": {"status": "approved"}})
     users.update_many({"role": {"$exists": False}}, {"$set": {"role": "user"}})
+
     if ADMIN_USERNAME:
-        users.update_one(
-            {"username": ADMIN_USERNAME},
-            {"$set": {"role": "admin", "status": "approved"}},
-        )
+        existing = users.find_one({"username": ADMIN_USERNAME})
+        if existing:
+            patch = {"role": "admin", "status": "approved"}
+            if len(ADMIN_PASSWORD) >= 6 and not check_password_hash(existing.get("pw", ""), ADMIN_PASSWORD):
+                patch["pw"] = generate_password_hash(ADMIN_PASSWORD)
+            users.update_one({"_id": existing["_id"]}, {"$set": patch})
+        elif len(ADMIN_PASSWORD) >= 6 and re.fullmatch(r"[a-z0-9._-]{3,32}", ADMIN_USERNAME):
+            try:
+                users.insert_one({
+                    "username": ADMIN_USERNAME,
+                    "pw": generate_password_hash(ADMIN_PASSWORD),
+                    "role": "admin",
+                    "status": "approved",
+                    "created_at": now_utc(),
+                    "last_login_at": None,
+                    "google_token": None,
+                    "yt_channel": None,
+                    "fb_page_id": None,
+                    "fb_page_name": None,
+                    "fb_page_token": None,
+                    "fb_page": None,
+                })
+            except DuplicateKeyError:
+                pass
+
     if users.count_documents({"role": "admin"}) == 0:
         first = users.find_one({}, sort=[("_id", 1)])
         if first:
@@ -424,10 +447,9 @@ def api_register():
     if len(pw) < 6:
         return err("Password must be at least 6 characters.")
 
-    # First user ever (or configured ADMIN_USERNAME) becomes admin & approved automatically.
+    # If no users exist yet (no env-seeded admin), the very first signup becomes admin & approved.
     # All subsequent public signups start as pending until approved by an admin.
-    first_user = users.count_documents({}) == 0
-    make_admin = first_user or (bool(ADMIN_USERNAME) and name == ADMIN_USERNAME)
+    make_admin = users.count_documents({}) == 0
     role = "admin" if make_admin else "user"
     status = "approved" if make_admin else "pending"
     now = now_utc()
