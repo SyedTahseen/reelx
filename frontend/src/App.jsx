@@ -11,9 +11,8 @@ import Accounts from "./pages/Accounts.jsx";
 import { ConfirmDialog, Logo, ToastViewport } from "./ui.jsx";
 
 export default function App() {
-  const [user, setUser] = useState(undefined); // undefined = still checking
+  const [user, setUser] = useState(undefined);
   const [posts, setPosts] = useState([]);
-  const [lastSynced, setLastSynced] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [dialog, setDialog] = useState(null);
   const dialogResolver = useRef(null);
@@ -26,7 +25,7 @@ export default function App() {
     (message, type = "success") => {
       const id = Date.now() + Math.random();
       setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
-      setTimeout(() => dismissToast(id), 4200);
+      setTimeout(() => dismissToast(id), 4000);
     },
     [dismissToast]
   );
@@ -52,17 +51,13 @@ export default function App() {
     () =>
       api
         .posts()
-        .then((rows) => {
-          setPosts(rows);
-          setLastSynced(new Date());
-        })
+        .then(setPosts)
         .catch((e) => {
           if (e.status === 401) setUser(null);
         }),
     []
   );
 
-  // Live updates: refresh the schedule every 5 seconds while the tab is visible
   useEffect(() => {
     if (!user) return;
     loadPosts();
@@ -75,24 +70,16 @@ export default function App() {
   if (user === undefined) {
     return (
       <div className="grid min-h-screen place-items-center bg-bg px-6">
-        <div className="flex flex-col items-center gap-4 text-center">
-          <div className="relative">
-            <div className="absolute -inset-3 rounded-2xl bg-accent/20 blur-xl" />
-            <div className="relative animate-pulse">
-              <Logo s={44} />
-            </div>
-          </div>
-          <div>
-            <div className="font-display text-lg font-bold tracking-tight text-ink">Reelclock</div>
-            <p className="mt-1 text-xs font-medium text-mute">Loading your studio…</p>
-          </div>
+        <div className="flex items-center gap-2.5 text-sm font-medium text-mute">
+          <Logo s={22} />
+          <span>Reelclock</span>
         </div>
       </div>
     );
   }
 
   return (
-    <Ctx.Provider value={{ user, setUser, posts, loadPosts, lastSynced, toast, confirm }}>
+    <Ctx.Provider value={{ user, setUser, posts, loadPosts, toast, confirm }}>
       <Routes>
         {!user ? (
           <>

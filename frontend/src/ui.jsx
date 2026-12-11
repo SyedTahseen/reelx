@@ -22,39 +22,22 @@ export function relTime(utcStr) {
   return diff >= 0 ? `in ${txt}` : `${txt} ago`;
 }
 
-const TILE_STYLES = [
-  "from-[#1d39a8] via-[#2b5ef0] to-[#121e54]",
-  "from-[#0f766e] via-[#14b8a6] to-[#0b3b3c]",
-  "from-[#5b21b6] via-[#7c3aed] to-[#2e1065]",
-  "from-[#c2410c] via-[#f97316] to-[#5a1e0a]",
-  "from-[#0369a1] via-[#0ea5e9] to-[#0c2d48]",
-];
-
-export const tile = (id = "0000") =>
-  `bg-gradient-to-br ${TILE_STYLES[parseInt(id.slice(-4), 16) % TILE_STYLES.length] || TILE_STYLES[0]}`;
-
-export const Logo = ({ s = 28 }) => (
-  <svg width={s} height={s} viewBox="0 0 36 36" aria-hidden="true" className="shrink-0">
-    <defs>
-      <linearGradient id="rc-logo-grad" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#4f86ff" />
-        <stop offset="100%" stopColor="#2451e8" />
-      </linearGradient>
-    </defs>
-    <rect width="36" height="36" rx="10" fill="url(#rc-logo-grad)" />
-    <circle cx="18" cy="18" r="9.5" fill="none" stroke="#ffffff" strokeWidth="2.4" />
-    <path d="M18 18v-5.5M18 18l4.5 2.2" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+export const Logo = ({ s = 22 }) => (
+  <svg width={s} height={s} viewBox="0 0 32 32" aria-hidden="true" className="shrink-0">
+    <rect width="32" height="32" rx="8" fill="#ffffff" />
+    <circle cx="16" cy="16" r="8" fill="none" stroke="#0c0d0f" strokeWidth="2.4" />
+    <path d="M16 16v-4.5M16 16l3.5 1.8" stroke="#0c0d0f" strokeWidth="2.4" strokeLinecap="round" fill="none" />
   </svg>
 );
 
-export const YT = ({ s = 18 }) => (
+export const YT = ({ s = 16 }) => (
   <svg width={Math.round(s * 1.4)} height={s} viewBox="0 0 28 20" aria-label="YouTube" className="shrink-0">
-    <rect width="28" height="20" rx="5.5" fill="#ff2424" />
+    <rect width="28" height="20" rx="5" fill="#e62117" />
     <path d="M11.2 5.7v8.6l7.8-4.3z" fill="#fff" />
   </svg>
 );
 
-export const FB = ({ s = 18 }) => (
+export const FB = ({ s = 16 }) => (
   <svg width={s} height={s} viewBox="0 0 24 24" aria-label="Facebook" className="shrink-0">
     <circle cx="12" cy="12" r="12" fill="#1877f2" />
     <path
@@ -64,84 +47,67 @@ export const FB = ({ s = 18 }) => (
   </svg>
 );
 
-export const Play = ({ size = 18 }) => (
-  <PlayIcon size={size} className="translate-x-[1px] fill-white/95 text-white/95" aria-hidden="true" />
+export const Play = ({ size = 14 }) => (
+  <PlayIcon size={size} className="translate-x-[1px] fill-current" aria-hidden="true" />
 );
 
-export function VideoTile({ id, size = "md" }) {
-  const dims =
-    size === "sm"
-      ? "h-12 w-20 rounded-lg"
-      : size === "lg"
-      ? "aspect-video w-full rounded-xl"
-      : "h-14 w-24 rounded-xl sm:h-16 sm:w-28";
-
+export function VideoTile({ size = "md" }) {
+  const dims = size === "sm" ? "h-10 w-16 rounded-md" : "h-12 w-20 rounded-lg sm:h-[52px] sm:w-[88px]";
   return (
     <div
-      className={`relative grid flex-none place-items-center overflow-hidden border border-white/10 transition-transform duration-300 ease-smooth group-hover:scale-[1.03] ${dims} ${tile(
-        id
-      )}`}
+      className={`grid flex-none place-items-center border border-line bg-[#181a20] text-mute transition-colors duration-150 group-hover:border-[#343742] group-hover:text-ink ${dims}`}
     >
-      <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-black/30 backdrop-blur-sm ring-1 ring-white/25 transition-transform duration-300 ease-smooth group-hover:scale-110">
-        <Play size={13} />
-      </div>
+      <Play size={size === "sm" ? 11 : 13} />
     </div>
   );
 }
 
-const BADGE_CFG = {
-  scheduled: { cls: "bg-warn/12 text-warn ring-warn/25", dot: "bg-warn", label: "Scheduled" },
-  posting: { cls: "bg-accent/15 text-accent ring-accent/30", dot: "bg-accent", label: "Publishing" },
-  done: { cls: "bg-ok/12 text-ok ring-ok/25", dot: "bg-ok", label: "Published" },
-  failed: { cls: "bg-bad/12 text-bad ring-bad/25", dot: "bg-bad", label: "Failed" },
-  connected: { cls: "bg-ok/12 text-ok ring-ok/25", dot: "bg-ok", label: "Connected" },
-  disconnected: { cls: "bg-elev text-mute ring-line", dot: "bg-mute/50", label: "Not linked" },
+const STATUS_MAP = {
+  scheduled: { dot: "bg-warn", text: "text-ink", label: "Scheduled" },
+  posting: { dot: "bg-accent animate-pulse", text: "text-accent", label: "Publishing" },
+  done: { dot: "bg-ok", text: "text-mute", label: "Published" },
+  failed: { dot: "bg-bad", text: "text-bad", label: "Failed" },
+  connected: { dot: "bg-ok", text: "text-ink", label: "Connected" },
+  disconnected: { dot: "bg-subtle", text: "text-mute", label: "Not connected" },
 };
 
 export function Badge({ s }) {
-  const c = BADGE_CFG[s] || BADGE_CFG.scheduled;
+  const c = STATUS_MAP[s] || STATUS_MAP.scheduled;
   return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ring-1 ring-inset ${c.cls}`}
-    >
-      <span className="relative flex h-1.5 w-1.5">
-        {s === "posting" && (
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
-        )}
-        <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${c.dot}`} />
-      </span>
+    <span className={`inline-flex shrink-0 items-center gap-2 text-xs font-medium ${c.text}`}>
+      <span className={`h-1.5 w-1.5 rounded-full ${c.dot}`} />
       {c.label}
     </span>
   );
 }
 
-export function Plats({ p = [], compact = false }) {
+export function Plats({ p = [], showLabels = false }) {
   return (
-    <div className="inline-flex flex-wrap items-center gap-1.5">
+    <span className="inline-flex items-center gap-2">
       {p.includes("youtube") && (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-0.5 text-[11px] font-medium text-ink/90">
-          <YT s={12} />
-          {!compact && <span>YouTube</span>}
+        <span className="inline-flex items-center gap-1.5 text-xs text-mute">
+          <YT s={13} />
+          {showLabels && <span>YouTube</span>}
         </span>
       )}
       {p.includes("facebook") && (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-0.5 text-[11px] font-medium text-ink/90">
-          <FB s={13} />
-          {!compact && <span>Facebook</span>}
+        <span className="inline-flex items-center gap-1.5 text-xs text-mute">
+          <FB s={14} />
+          {showLabels && <span>Facebook</span>}
         </span>
       )}
-    </div>
+    </span>
   );
 }
 
 export const PageHead = ({ eyebrow, title, sub, children }) => (
-  <div className="mb-7 flex flex-col gap-4 sm:mb-9 md:flex-row md:items-end md:justify-between">
+  <div className="mb-8 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
     <div className="min-w-0">
-      <div className="eyebrow">{eyebrow}</div>
-      <h1 className="mt-2.5 break-words font-display text-3xl font-semibold leading-[1.08] tracking-tight text-ink sm:text-4xl lg:text-[46px]">
+      {eyebrow && <div className="eyebrow">{eyebrow}</div>}
+      <h1 className="mt-2 break-words text-[28px] font-medium leading-[1.12] tracking-[-0.028em] text-ink sm:text-[36px]">
         {title}
       </h1>
-      {sub && <p className="mt-3 max-w-lg text-sm leading-relaxed text-mute sm:text-[15px]">{sub}</p>}
+      {sub && <p className="mt-2 max-w-xl text-sm leading-relaxed text-mute">{sub}</p>}
     </div>
     {children && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{children}</div>}
   </div>
@@ -152,33 +118,27 @@ export function ToastViewport({ toasts, dismiss }) {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed right-3 top-3 z-50 flex w-[calc(100vw-1.5rem)] max-w-sm flex-col gap-2.5 sm:right-6 sm:top-6"
+      className="pointer-events-none fixed right-3 top-3 z-50 flex w-[calc(100vw-1.5rem)] max-w-sm flex-col gap-2 sm:right-5 sm:top-5"
     >
       {toasts.map((t) => {
         const Icon = t.type === "error" ? AlertCircle : t.type === "info" ? Info : CheckCircle2;
-        const tone =
-          t.type === "error"
-            ? "border-bad/35 bg-[#1b1114]/95 text-ink"
-            : t.type === "info"
-            ? "border-accent/35 bg-[#111524]/95 text-ink"
-            : "border-ok/35 bg-[#0f1c18]/95 text-ink";
         const iconTone =
-          t.type === "error" ? "text-bad" : t.type === "info" ? "text-accent" : "text-ok";
+          t.type === "error" ? "text-bad" : t.type === "info" ? "text-mute" : "text-ok";
         return (
           <div
             key={t.id}
             role={t.type === "error" ? "alert" : "status"}
-            className={`pointer-events-auto flex animate-toastIn items-start gap-3 rounded-xl border px-4 py-3 shadow-2xl backdrop-blur-md ${tone}`}
+            className="pointer-events-auto flex animate-toastIn items-start gap-2.5 rounded-xl border border-line bg-[#16181d] px-3.5 py-3 text-ink shadow-xl"
           >
-            <Icon size={18} className={`mt-0.5 shrink-0 ${iconTone}`} />
-            <p className="flex-1 break-words text-sm font-medium leading-snug">{t.message}</p>
+            <Icon size={16} className={`mt-0.5 shrink-0 ${iconTone}`} />
+            <p className="flex-1 break-words text-sm leading-snug">{t.message}</p>
             <button
               type="button"
               onClick={() => dismiss(t.id)}
               aria-label="Dismiss notification"
-              className="rounded-md p-0.5 text-mute transition hover:bg-white/10 hover:text-ink"
+              className="rounded p-0.5 text-mute transition-colors hover:text-ink"
             >
-              <X size={15} />
+              <X size={14} />
             </button>
           </div>
         );
@@ -200,7 +160,7 @@ export function ConfirmDialog({ dialog, onClose }) {
   if (!dialog) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex animate-modalBackdrop items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex animate-fadeIn items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
       onClick={() => onClose(false)}
     >
       <div
@@ -208,13 +168,13 @@ export function ConfirmDialog({ dialog, onClose }) {
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md animate-modalEnter rounded-2xl border border-line bg-panel p-6 shadow-2xl"
+        className="w-full max-w-md animate-modalIn rounded-xl border border-line bg-panel p-6 shadow-2xl"
       >
-        <h3 id="confirm-dialog-title" className="font-display text-lg font-semibold text-ink">
+        <h3 id="confirm-dialog-title" className="text-base font-medium text-ink">
           {dialog.title}
         </h3>
         {dialog.message && <p className="mt-2 text-sm leading-relaxed text-mute">{dialog.message}</p>}
-        <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
           <button type="button" className="btn-ghost" onClick={() => onClose(false)}>
             {dialog.cancelLabel || "Cancel"}
           </button>

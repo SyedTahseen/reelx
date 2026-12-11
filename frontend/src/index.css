@@ -3,38 +3,38 @@
 @tailwind utilities;
 
 :root {
-  --bg: 14 15 18;
-  --panel: 20 21 25;
-  --elev: 29 31 37;
+  --bg: 12 13 15;
+  --panel: 19 20 24;
+  --elev: 28 30 36;
   --ink: 245 246 248;
-  --mute: 144 148 158;
-  --line: 38 40 48;
+  --mute: 138 143 152;
+  --subtle: 92 97 107;
+  --line: 36 38 45;
   --accent: 59 130 246;
-  --accent2: 37 99 235;
-  --soft: 22 36 74;
-  --ok: 45 212 155;
-  --warn: 245 176 65;
+  --soft: 20 34 68;
+  --ok: 52 211 153;
+  --warn: 245 180 65;
   --bad: 248 113 113;
   --btn-bg: 255 255 255;
-  --btn-fg: 14 15 18;
-  --night: 10 11 14;
-  --night2: 18 36 92;
+  --btn-fg: 12 13 15;
+  --night: 9 10 12;
 }
 
-/* Crisp white floating form surface (Pipe-inspired) */
+/* Crisp white floating form card (Pipe-inspired) */
 .light-card {
-  --bg: 248 249 251;
+  --bg: 255 255 255;
   --panel: 255 255 255;
-  --elev: 243 244 246;
-  --ink: 17 18 22;
-  --mute: 107 114 128;
-  --line: 226 229 235;
+  --elev: 245 246 248;
+  --ink: 15 16 20;
+  --mute: 102 108 120;
+  --subtle: 148 154 166;
+  --line: 224 227 234;
   --accent: 37 99 235;
-  --soft: 239 245 255;
+  --soft: 241 246 255;
   --ok: 16 140 98;
   --warn: 180 112 10;
-  --bad: 210 48 48;
-  --btn-bg: 17 18 22;
+  --bad: 208 48 48;
+  --btn-bg: 15 16 20;
   --btn-fg: 255 255 255;
   color: rgb(var(--ink));
   color-scheme: light;
@@ -42,12 +42,13 @@
 
 html {
   color-scheme: dark;
-  scroll-behavior: smooth;
   overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
-  @apply bg-bg font-sans text-ink antialiased selection:bg-accent/30 selection:text-ink;
+  @apply bg-bg font-sans text-ink selection:bg-white/15 selection:text-ink;
   overflow-x: clip;
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
@@ -61,76 +62,53 @@ body {
   scrollbar-width: none;
 }
 
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(144, 148, 158, 0.22);
-  border-radius: 999px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(144, 148, 158, 0.38);
-}
-
 @layer components {
-  /* High-contrast pill CTA with tactile hover lift */
+  /* Crisp high-contrast pill button */
   .btn {
-    @apply inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full bg-btn px-5 py-2.5 text-center text-sm font-semibold text-btnfg transition-all duration-200 ease-smooth hover:-translate-y-[1px] hover:opacity-95 hover:shadow-[0_10px_24px_-10px_rgba(255,255,255,0.28)] active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0 disabled:hover:shadow-none;
-  }
-  .light-card .btn {
-    @apply hover:shadow-[0_12px_24px_-10px_rgba(17,18,22,0.45)];
+    @apply inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-full bg-btn px-5 py-2 text-center text-sm font-medium text-btnfg transition-colors duration-150 hover:opacity-90 active:opacity-80 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-secondary {
-    @apply inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-2 rounded-full border border-line bg-elev/90 px-4 py-2 text-center text-sm font-medium text-ink transition-all duration-200 ease-smooth hover:-translate-y-[1px] hover:border-mute/45 hover:bg-elev active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:translate-y-0;
+    @apply inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-full border border-line bg-elev px-4 py-2 text-center text-sm font-medium text-ink transition-colors duration-150 hover:border-[#373a45] hover:bg-[#23262e] disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-ghost {
-    @apply inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-line bg-transparent px-3.5 py-2 text-center text-sm font-medium text-mute transition-all duration-200 ease-smooth hover:border-mute/45 hover:bg-elev/70 hover:text-ink active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-line bg-transparent px-3.5 py-1.5 text-center text-sm font-medium text-mute transition-colors duration-150 hover:border-[#373a45] hover:bg-elev/60 hover:text-ink disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-danger {
-    @apply inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-bad/30 bg-bad/12 px-4 py-2 text-center text-sm font-semibold text-bad transition-all duration-200 ease-smooth hover:-translate-y-[1px] hover:bg-bad/20 active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+    @apply inline-flex min-h-[36px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-bad/30 bg-bad/10 px-4 py-1.5 text-center text-sm font-medium text-bad transition-colors duration-150 hover:bg-bad/20 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-sm {
-    @apply min-h-[34px] px-3.5 py-1.5 text-xs;
+    @apply min-h-[32px] px-3.5 py-1 text-xs;
   }
-  .card {
-    @apply rounded-2xl border border-line bg-panel p-4 shadow-card transition-[border-color,box-shadow,transform] duration-200 ease-smooth sm:p-6;
-  }
-  .card-hover {
-    @apply hover:-translate-y-0.5 hover:border-mute/35 hover:shadow-card-hover;
-  }
-  .card-subtle {
-    @apply rounded-2xl border border-line/80 bg-panel/70 p-4 transition-colors duration-200 ease-smooth sm:p-5;
+  .panel {
+    @apply rounded-xl border border-line bg-panel;
   }
   .inp {
-    @apply block w-full min-w-0 rounded-lg border border-line bg-bg px-3.5 py-2.5 text-base text-ink placeholder:text-mute/65 outline-none transition-all duration-200 ease-smooth focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-60 sm:text-sm;
+    @apply block w-full min-w-0 rounded-lg border border-line bg-bg px-3 py-2 text-base text-ink placeholder:text-subtle outline-none transition-colors duration-150 focus:border-[#4b5060] disabled:opacity-60 sm:text-sm;
   }
   .light-card .inp {
-    @apply border-[#dde1e8] bg-white text-[#111216] placeholder:text-[#9ca3af] hover:border-[#c3cad6] focus:border-[#2563eb] focus:ring-[#2563eb]/20;
+    @apply border-[#d7dbe3] bg-white text-[#0f1014] placeholder:text-[#9aa1ae] hover:border-[#b9c0cd] focus:border-[#0f1014] focus:ring-1 focus:ring-[#0f1014]/15;
   }
   .lbl {
     @apply mb-1.5 block text-xs font-medium text-mute;
   }
   .light-card .lbl {
-    @apply text-[#374151];
+    @apply text-[#3b404c];
   }
   .eyebrow {
-    @apply inline-flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.16em] text-mute;
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-mute;
   }
-  /* Signature Pipe-style blue gradient pedestal with subtle living ambient glow */
-  .blue-pedestal {
-    @apply relative overflow-hidden rounded-2xl px-3 pb-4 pt-2 sm:rounded-3xl sm:px-7 sm:pb-7 sm:pt-4 md:px-9 md:pb-9;
-  }
-  .blue-pedestal::before {
-    content: "";
-    @apply pointer-events-none absolute inset-0 rounded-[inherit] bg-gradient-to-b from-transparent via-[#102670]/85 to-[#2c88ff] animate-glowBreath;
+  /* Calm, architectural blue glow panel framing floating white form cards (Pipe-style) */
+  .blue-stage {
+    background: linear-gradient(
+      180deg,
+      rgba(12, 13, 15, 0) 0%,
+      rgba(12, 34, 96, 0.72) 48%,
+      #2782ff 100%
+    );
+    @apply relative rounded-2xl px-3 pb-4 pt-2 sm:rounded-[20px] sm:px-7 sm:pb-7 sm:pt-3 md:px-10 md:pb-10;
   }
 }
 
-/* Respect accessibility motion preferences */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -138,6 +116,5 @@ body {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }

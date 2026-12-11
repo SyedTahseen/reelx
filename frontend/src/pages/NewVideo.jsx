@@ -1,15 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import {
-  AlertCircle,
-  Check,
-  Clock,
-  CloudUpload,
-  FileVideo,
-  Globe2,
-  Loader2,
-  Trash2,
-} from "lucide-react";
+import { AlertCircle, Check, FileVideo, Loader2, Trash2, Upload } from "lucide-react";
 import { createPost } from "../api.js";
 import { useApp } from "../ctx.js";
 import { FB, PageHead, Play, YT } from "../ui.jsx";
@@ -37,30 +28,28 @@ function PlatformToggle({ k, label, sub, icon, on, selected, onToggle, busy }) {
       disabled={!on || busy}
       onClick={() => onToggle(k)}
       aria-pressed={selected}
-      className={`flex min-w-0 items-center gap-3 rounded-xl border p-3 text-left transition-all duration-200 ease-smooth active:scale-[0.98] ${
+      className={`flex min-w-0 items-center gap-2.5 rounded-lg border p-3 text-left transition-colors duration-150 ${
         !on
           ? "cursor-not-allowed border-[#e5e7eb] bg-[#f9fafb] opacity-50"
           : selected
-          ? "border-[#2563eb] bg-[#eff6ff] ring-1 ring-[#2563eb]"
-          : "border-[#dde1e8] bg-white hover:-translate-y-[1px] hover:border-[#9ca3af]"
+          ? "border-[#0f1014] bg-[#f8f9fb]"
+          : "border-[#d7dbe3] bg-white hover:border-[#9aa1ae]"
       }`}
     >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#e5e7eb] bg-white">
-        {icon}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-semibold text-[#111216]">{label}</div>
-        <div className="truncate text-xs text-[#6b7280]">{sub}</div>
-      </div>
-      <div
-        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-all duration-200 ease-smooth ${
+      <span className="shrink-0">{icon}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium text-[#0f1014]">{label}</span>
+        <span className="block truncate text-[11px] text-[#666c78]">{sub}</span>
+      </span>
+      <span
+        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors ${
           selected
-            ? "scale-100 border-[#2563eb] bg-[#2563eb] text-white"
-            : "scale-95 border-[#cbd5e1] bg-white text-transparent"
+            ? "border-[#0f1014] bg-[#0f1014] text-white"
+            : "border-[#c4cad4] bg-white text-transparent"
         }`}
       >
-        <Check size={12} strokeWidth={3} className={`transition-transform duration-200 ${selected ? "scale-100" : "scale-0"}`} />
-      </div>
+        <Check size={11} strokeWidth={3} />
+      </span>
     </button>
   );
 }
@@ -163,7 +152,7 @@ export default function NewVideo() {
     try {
       await createPost(fd, setPct);
       await loadPosts();
-      toast(`"${f.title.trim()}" scheduled successfully!`);
+      toast(`Scheduled "${f.title.trim()}".`);
       nav("/");
     } catch (x) {
       setErr(x.message);
@@ -178,30 +167,28 @@ export default function NewVideo() {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   return (
-    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-10">
-      {/* Left Header + Preview Column (mobile: header top, form middle, preview bottom) */}
+    <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-12">
+      {/* Left Header */}
       <div className="order-1 min-w-0 lg:col-span-5 lg:col-start-1 lg:row-start-1">
         <PageHead
           eyebrow="New video"
           title="Schedule a video"
-          sub="Upload your file, choose where it goes, and set the time. Reelclock posts it automatically."
+          sub="Upload your file, pick the destinations, and set when it should go live."
         />
       </div>
 
-      <div className="order-3 min-w-0 animate-revealUp space-y-5 lg:col-span-5 lg:col-start-1 lg:row-start-2" style={{ "--d": "110ms" }}>
-        {/* Live Preview Card */}
-        <section className="card">
-          <div className="mb-3 flex items-center justify-between gap-2">
+      {/* Left Preview & Summary (stacks below form on mobile) */}
+      <div className="order-3 min-w-0 space-y-4 lg:col-span-5 lg:col-start-1 lg:row-start-2">
+        <section className="panel p-5">
+          <div className="mb-3 flex items-center justify-between">
             <span className="eyebrow">Preview</span>
             {duration && (
-              <span className="rounded-md bg-elev px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
-                {formatDuration(duration)}
-              </span>
+              <span className="font-mono text-[11px] text-mute">{formatDuration(duration)}</span>
             )}
           </div>
 
           {previewUrl ? (
-            <div className="overflow-hidden rounded-xl border border-line bg-black">
+            <div className="overflow-hidden rounded-lg border border-line bg-black">
               <video
                 src={previewUrl}
                 controls
@@ -210,47 +197,49 @@ export default function NewVideo() {
               />
             </div>
           ) : (
-            <div className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-xl border border-line bg-gradient-to-br from-[#16286e] via-[#2654d8] to-[#111524]">
-              <div className="flex flex-col items-center gap-2 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-black/35 ring-1 ring-white/25">
-                  <Play size={16} />
-                </div>
-                <span className="text-xs font-medium text-white/75">Video preview</span>
+            <div className="grid aspect-video w-full place-items-center rounded-lg border border-line bg-[#16181e] text-subtle">
+              <div className="flex flex-col items-center gap-2">
+                <Play size={18} />
+                <span className="text-xs">No file selected</span>
               </div>
             </div>
           )}
 
-          <h3 className="mt-4 break-words font-display text-base font-semibold text-ink">
-            {f.title.trim() || "Your video title"}
-          </h3>
-          {f.description.trim() && (
-            <p className="mt-1 line-clamp-2 break-words text-xs leading-relaxed text-mute">
-              {f.description}
-            </p>
-          )}
+          <div className="mt-4">
+            <div className="break-words text-sm font-medium text-ink">
+              {f.title.trim() || "Untitled video"}
+            </div>
+            {f.description.trim() && (
+              <p className="mt-1 line-clamp-2 break-words text-xs leading-relaxed text-mute">
+                {f.description}
+              </p>
+            )}
+          </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/70 pt-3.5">
-            <span className="text-xs text-mute">Posting to:</span>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5 text-xs">
+            <span className="text-mute">Destinations</span>
             {selectedPlatforms.length > 0 ? (
-              selectedPlatforms.map((p) => (
-                <span
-                  key={p}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-0.5 text-[11px] font-medium text-ink"
-                >
-                  {p === "youtube" ? <YT s={11} /> : <FB s={12} />}
-                  {p === "youtube" ? "YouTube" : "Facebook"}
-                </span>
-              ))
+              <div className="flex items-center gap-2.5">
+                {selectedPlatforms.includes("youtube") && (
+                  <span className="inline-flex items-center gap-1.5 text-ink">
+                    <YT s={12} /> YouTube
+                  </span>
+                )}
+                {selectedPlatforms.includes("facebook") && (
+                  <span className="inline-flex items-center gap-1.5 text-ink">
+                    <FB s={13} /> Facebook
+                  </span>
+                )}
+              </div>
             ) : (
-              <span className="text-xs text-warn">Select a platform</span>
+              <span className="text-subtle">None selected</span>
             )}
           </div>
         </section>
 
-        {/* Broadcast Time Card */}
-        <section className="rounded-2xl border border-line bg-gradient-to-br from-[#102364] via-[#1c42b8] to-[#2e85ff] p-5 text-white sm:p-6">
-          <div className="font-mono text-[11px] uppercase tracking-[0.14em] text-white/75">Goes live</div>
-          <div className="mt-1.5 font-display text-xl font-semibold leading-snug sm:text-2xl">
+        <section className="panel p-5">
+          <div className="eyebrow">Publish time</div>
+          <div className="mt-2 text-lg font-medium tracking-[-0.015em] text-ink">
             {valid
               ? when.toLocaleString([], {
                   weekday: "short",
@@ -259,33 +248,24 @@ export default function NewVideo() {
                   hour: "numeric",
                   minute: "2-digit",
                 })
-              : "Pick date & time"}
+              : "Select date & time"}
           </div>
-          <div className="mt-3 space-y-1 text-xs text-white/80">
-            <div className="flex items-center gap-2">
-              <Globe2 size={13} className="shrink-0 text-white/70" />
-              <span className="truncate">{timezone}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Clock size={13} className="shrink-0 text-white/70" />
-              <span>Publishes automatically at this time.</span>
-            </div>
-          </div>
+          <div className="mt-1 text-xs text-mute">{timezone}</div>
         </section>
       </div>
 
-      {/* Right Column: Floating White Form inside Pipe-style Blue Gradient Pedestal */}
-      <div className="order-2 min-w-0 animate-revealUp lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1" style={{ "--d": "60ms" }}>
-        <div className="blue-pedestal">
+      {/* Right Column: Pipe-style Floating White Form over Blue Stage */}
+      <div className="order-2 min-w-0 lg:col-span-7 lg:col-start-6 lg:row-span-2 lg:row-start-1">
+        <div className="blue-stage">
           <form
             onSubmit={submit}
-            className="light-card relative z-10 mx-auto w-full rounded-2xl bg-white p-5 shadow-2xl sm:p-7 md:p-8"
+            className="light-card relative z-10 mx-auto w-full rounded-2xl bg-white p-5 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.45)] sm:p-7 md:p-8"
           >
-            {/* Upload Dropzone */}
+            {/* Video File */}
             <div>
               <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
                 <span className="lbl mb-0">Video file*</span>
-                <span className="font-mono text-[11px] text-[#6b7280]">MP4, MOV, MKV, WEBM · max 4 GB</span>
+                <span className="font-mono text-[11px] text-[#666c78]">MP4, MOV, MKV, WEBM · 4 GB max</span>
               </div>
 
               {!file ? (
@@ -300,10 +280,10 @@ export default function NewVideo() {
                     setDragOver(false);
                     if (!busy && e.dataTransfer.files?.[0]) acceptFile(e.dataTransfer.files[0]);
                   }}
-                  className={`relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-7 text-center transition-all duration-200 ease-smooth ${
+                  className={`relative flex flex-col items-center justify-center rounded-lg border border-dashed px-4 py-7 text-center transition-colors duration-150 ${
                     dragOver
-                      ? "scale-[1.01] border-[#2563eb] bg-[#eff6ff] shadow-md"
-                      : "border-[#bfdbfe] bg-[#f8fbff] hover:border-[#2563eb]"
+                      ? "border-[#0f1014] bg-[#f3f5f8]"
+                      : "border-[#cbd2dd] bg-[#f9fafb] hover:border-[#666c78]"
                   }`}
                 >
                   <input
@@ -314,25 +294,19 @@ export default function NewVideo() {
                     onChange={(e) => acceptFile(e.target.files?.[0])}
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                   />
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#dbeafe] text-[#2563eb]">
-                    <CloudUpload size={20} />
-                  </div>
-                  <p className="mt-3 text-sm font-semibold text-[#111216]">
-                    {dragOver ? "Drop your video here" : "Drop your video here, or tap to browse"}
+                  <Upload size={18} className="text-[#4b5563]" />
+                  <p className="mt-2.5 text-[13px] font-medium text-[#0f1014]">
+                    {dragOver ? "Release to attach file" : "Drop your video here, or browse"}
                   </p>
-                  <p className="mt-0.5 text-xs text-[#6b7280]">Up to 4 GB per upload</p>
                 </div>
               ) : (
-                <div className="flex animate-panelSwap items-center gap-3 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] p-3.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#2563eb] text-white">
-                    <FileVideo size={18} />
-                  </div>
+                <div className="flex items-center gap-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">
+                  <FileVideo size={18} className="shrink-0 text-[#0f1014]" />
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-[#111216]">{file.name}</div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#4b5563]">
-                      <span className="rounded bg-white px-1.5 py-0.5 font-semibold text-[#111216]">
-                        {fileExt}
-                      </span>
+                    <div className="truncate text-[13px] font-medium text-[#0f1014]">{file.name}</div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#666c78]">
+                      <span>{fileExt}</span>
+                      <span>·</span>
                       <span>{fileSizeMb.toFixed(1)} MB</span>
                       {duration && <span>· {formatDuration(duration)}</span>}
                     </div>
@@ -342,9 +316,9 @@ export default function NewVideo() {
                       type="button"
                       onClick={() => setFile(null)}
                       aria-label="Remove video"
-                      className="rounded-lg p-2 text-[#6b7280] transition hover:bg-red-100 hover:text-red-600"
+                      className="rounded p-1.5 text-[#666c78] transition-colors hover:bg-red-50 hover:text-red-600"
                     >
-                      <Trash2 size={16} />
+                      <Trash2 size={15} />
                     </button>
                   )}
                 </div>
@@ -358,9 +332,7 @@ export default function NewVideo() {
                   <label className="lbl mb-0" htmlFor="t">
                     Title*
                   </label>
-                  <span className={`font-mono text-[11px] ${f.title.length >= 95 ? "text-amber-600" : "text-[#6b7280]"}`}>
-                    {f.title.length}/100
-                  </span>
+                  <span className="font-mono text-[11px] text-[#666c78]">{f.title.length}/100</span>
                 </div>
                 <input
                   id="t"
@@ -370,7 +342,7 @@ export default function NewVideo() {
                   maxLength={100}
                   required
                   disabled={busy}
-                  placeholder="Behind the scenes, ep. 4"
+                  placeholder="Episode 4 — Behind the scenes"
                 />
               </div>
 
@@ -380,12 +352,12 @@ export default function NewVideo() {
                 </label>
                 <textarea
                   id="d"
-                  className="inp min-h-[88px] resize-y"
+                  className="inp min-h-[84px] resize-y"
                   rows={3}
                   value={f.description}
                   onChange={setField("description")}
                   disabled={busy}
-                  placeholder="Tell viewers what this video is about…"
+                  placeholder="Optional video description…"
                 />
               </div>
             </div>
@@ -395,17 +367,17 @@ export default function NewVideo() {
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="lbl mb-0">Post to*</span>
                 {!(user.youtube && user.facebook) && (
-                  <Link to="/accounts" className="text-xs font-semibold text-[#2563eb] hover:underline">
-                    Connect accounts →
+                  <Link to="/accounts" className="text-xs font-medium text-[#0f1014] underline underline-offset-2">
+                    Connect accounts
                   </Link>
                 )}
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <PlatformToggle
                   k="youtube"
                   label="YouTube"
                   sub={user.youtube ? "Connected" : "Not connected"}
-                  icon={<YT s={16} />}
+                  icon={<YT s={15} />}
                   on={user.youtube}
                   selected={pl.youtube}
                   onToggle={togglePlatform}
@@ -415,7 +387,7 @@ export default function NewVideo() {
                   k="facebook"
                   label="Facebook Page"
                   sub={user.facebook ? user.fb_page_name || "Connected" : "Not connected"}
-                  icon={<FB s={18} />}
+                  icon={<FB s={16} />}
                   on={user.facebook}
                   selected={pl.facebook}
                   onToggle={togglePlatform}
@@ -424,10 +396,10 @@ export default function NewVideo() {
               </div>
             </div>
 
-            {/* Schedule Date & Time */}
+            {/* Date & Time */}
             <div className="mt-5">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="lbl mb-0">Publish time*</span>
+                <span className="lbl mb-0">Schedule*</span>
                 <div className="flex flex-wrap gap-1.5">
                   {[
                     ["15m", "+15m"],
@@ -440,7 +412,7 @@ export default function NewVideo() {
                       type="button"
                       disabled={busy}
                       onClick={() => applyPreset(id)}
-                      className="rounded-full border border-[#dde1e8] bg-[#f8f9fb] px-2.5 py-1 text-[11px] font-medium text-[#4b5563] transition hover:border-[#2563eb] hover:text-[#2563eb] disabled:opacity-50"
+                      className="rounded-md border border-[#d7dbe3] bg-[#f9fafb] px-2 py-0.5 text-[11px] font-medium text-[#4b5563] transition-colors hover:border-[#0f1014] hover:text-[#0f1014] disabled:opacity-50"
                     >
                       {label}
                     </button>
@@ -483,29 +455,29 @@ export default function NewVideo() {
             {err && (
               <div
                 role="alert"
-                className="mt-5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700"
+                className="mt-5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-[13px] font-medium text-red-700"
               >
-                <AlertCircle size={16} className="mt-0.5 shrink-0" />
+                <AlertCircle size={15} className="mt-0.5 shrink-0" />
                 <span className="min-w-0 break-words">{err}</span>
               </div>
             )}
 
             {busy && (
-              <div className="mt-5 rounded-xl border border-[#bfdbfe] bg-[#eff6ff] p-3.5">
-                <div className="flex items-center justify-between text-xs font-semibold text-[#111216]">
+              <div className="mt-5 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3.5">
+                <div className="flex items-center justify-between text-xs font-medium text-[#0f1014]">
                   <span className="flex items-center gap-2">
-                    <Loader2 size={14} className="animate-spin text-[#2563eb]" />
-                    {pct < 1 ? "Uploading video…" : "Saving schedule…"}
+                    <Loader2 size={13} className="animate-spin" />
+                    {pct < 1 ? "Uploading…" : "Saving…"}
                   </span>
-                  <span className="font-mono text-[#2563eb]">{Math.round(pct * 100)}%</span>
+                  <span className="font-mono">{Math.round(pct * 100)}%</span>
                 </div>
-                <div className="mt-2 h-2 overflow-hidden rounded-full bg-[#dbeafe]">
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#e2e5ec]">
                   <div
-                    className="h-full rounded-full bg-[#2563eb] transition-all duration-150"
+                    className="h-full rounded-full bg-[#0f1014] transition-all duration-150"
                     style={{ width: `${Math.round(pct * 100)}%` }}
                   />
                 </div>
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#4b5563]">
+                <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#666c78]">
                   <span>Keep this page open</span>
                   {file && (
                     <span className="font-mono">
@@ -516,10 +488,10 @@ export default function NewVideo() {
               </div>
             )}
 
-            <button className="btn mt-6 w-full py-3" disabled={busy}>
+            <button className="btn mt-6 w-full py-2.5" disabled={busy}>
               {busy ? (
                 <>
-                  <Loader2 size={16} className="animate-spin" />
+                  <Loader2 size={15} className="animate-spin" />
                   Uploading {Math.round(pct * 100)}%…
                 </>
               ) : (
