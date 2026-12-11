@@ -1,11 +1,10 @@
 export const fmt = (u, o = { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) =>
   new Date(u + "Z").toLocaleString([], o);
-const TILES = ["bg-[#3b5bff]", "bg-[#12805c]", "bg-[#8b5cf6]", "bg-[#e0691a]", "bg-[#0e8fa8]"];
-export const tile = (id) => TILES[parseInt(id.slice(-4), 16) % 5];
+export const tile = () => "bg-soft";
 export const Logo = ({ s = 34 }) => (
-  <svg width={s} height={s} viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#2f4bff" />
-    <circle cx="17" cy="17" r="9" fill="none" stroke="#fff" strokeWidth="2.4" />
-    <path d="M17 17v-6M17 17l5 2" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" fill="none" /></svg>
+  <svg width={s} height={s} viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#7edcbe" />
+    <circle cx="17" cy="17" r="9" fill="none" stroke="#0d0f12" strokeWidth="2.4" />
+    <path d="M17 17v-6M17 17l5 2" stroke="#0d0f12" strokeWidth="2.4" strokeLinecap="round" fill="none" /></svg>
 );
 export const YT = ({ s = 20 }) => (
   <svg width={s * 1.4} height={s} viewBox="0 0 28 20" aria-label="YouTube"><rect width="28" height="20" rx="6" fill="#e62117" /><path d="M11 5.5v9l8-4.5z" fill="#fff" /></svg>
@@ -27,8 +26,8 @@ export const PageHead = ({ eyebrow, title, sub, children }) => (
   <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
     <div>
       <div className="eyebrow">{eyebrow}</div>
-      <h1 className="mt-3 break-words text-[34px] font-light leading-[1.05] tracking-tight sm:text-[40px] md:text-[56px]">{title}</h1>
-      {sub && <p className="mt-4 max-w-md text-mute">{sub}</p>}
+      <h1 className="mt-2 break-words text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{title}</h1>
+      {sub && <p className="mt-3 max-w-md text-sm leading-relaxed text-mute sm:text-base">{sub}</p>}
     </div>
     {children}
   </div>
