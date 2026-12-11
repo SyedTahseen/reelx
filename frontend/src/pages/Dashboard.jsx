@@ -46,23 +46,23 @@ export default function Dashboard() {
       <PageHead eyebrow="Dashboard" title={`${hi}, ${name}`} sub="Here's what's going out next.">
         <Link to="/new" className="btn">+ New video</Link>
       </PageHead>
-      <div className="mb-5 grid grid-cols-3 gap-2.5 sm:gap-4 md:gap-5">
+      <div className="mb-6 grid grid-cols-3 gap-2.5 sm:gap-4 md:gap-5">
         {[["Scheduled", act.length, "text-warn"], ["Posted", count("done"), "text-ok"], ["Needs attention", count("failed"), "text-bad"]].map(([l, n, c]) => (
           <div key={l} className="card flex flex-col items-start gap-1.5 p-3 sm:flex-row sm:items-center sm:gap-4 sm:p-5"><b className={`text-3xl font-light leading-none sm:text-[44px] ${c}`}>{n}</b><span className="text-xs font-semibold text-mute sm:text-base">{l}</span></div>))}
       </div>
       <div className="grid items-start gap-5 lg:grid-cols-[1.7fr_1fr]">
         <section className="card">
-          <div className="flex items-center justify-between"><h2 className="text-xl font-bold">Upcoming</h2><Link to="/calendar" className="text-sm font-bold text-accent">View calendar</Link></div>
+          <div className="flex items-center justify-between"><h2 className="text-base font-semibold tracking-tight">Upcoming</h2><Link to="/calendar" className="text-sm font-bold text-accent">View calendar</Link></div>
           {[...act, ...past].slice(0, 8).map((p) => <Row key={p.id} p={p} reload={loadPosts} />)}
           {!posts.length && <p className="py-8 text-center text-mute">Nothing scheduled yet.<br /><Link to="/new" className="font-bold text-accent">Schedule your first video</Link></p>}
         </section>
         <div className="grid gap-5">
-          <section className="card"><h2 className="mb-2 text-xl font-bold">Connected accounts</h2>
+          <section className="card"><h2 className="mb-2 text-base font-semibold tracking-tight">Connected accounts</h2>
             {[["YouTube", <YT s={20} />, user.youtube, "", "/connect/google"], ["Facebook Page", <FB s={24} />, user.facebook, user.fb_page_name, "/connect/facebook"]].map(([n, i, on, sub, href]) => (
               <div key={n} className="flex items-center gap-3 py-3">{i}<div className="flex-1"><b>{n}</b><div className="text-xs text-mute">{sub}</div></div>
                 {on ? <Badge s="connected" /> : <a href={href} className="btn btn-sm">Connect</a>}</div>))}
             <Link to="/accounts" className="text-sm font-bold text-accent">Manage accounts</Link></section>
-          <section className="card border-0 bg-soft"><h2 className="text-xl font-bold text-accent">This week</h2>
+          <section className="card"><h2 className="text-base font-semibold tracking-tight">This week</h2>
             <div className="mt-3.5 flex h-[120px] items-end gap-2.5">
               {week.map((n, i) => (
                 <div key={i} className="flex h-full flex-1 flex-col justify-end gap-1.5 text-center text-xs text-mute">

@@ -45,16 +45,14 @@ export default function NewVideo() {
       </div>
       <div className="order-3 lg:col-start-1 lg:row-start-2">
         <section className="card"><div className="eyebrow">Preview</div>
-          <div className="my-3.5 grid h-40 place-items-center rounded-lg bg-[#3b5bff]"><Play /></div>
+          <div className="my-3.5 grid h-40 place-items-center rounded-lg bg-soft"><Play /></div>
           <b className="break-words">{f.title || "Your title"}</b></section>
-        <section className="mt-5 rounded-2xl bg-gradient-to-br from-[#16286e] to-[#4f86ff] p-6 text-white">
-          <div className="font-mono text-[11px] uppercase tracking-[.14em] text-white/70">Goes live</div>
-          <div className="my-1.5 text-2xl font-semibold">{valid ? when.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—"}</div>
-          <p className="text-sm text-white/70">{Intl.DateTimeFormat().resolvedOptions().timeZone} (your device's timezone)</p>
-          <p className="mt-1 text-sm text-white/70">Posts automatically at this time.</p></section>
+        <section className="card mt-5">
+          <div className="eyebrow">Goes live</div>
+          <div className="my-2 text-xl font-semibold tracking-tight">{valid ? when.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—"}</div>
+          <p className="text-sm text-mute">{Intl.DateTimeFormat().resolvedOptions().timeZone} · Posts automatically at this time.</p></section>
       </div>
       <div className="relative order-2 pb-10 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-        <div aria-hidden className="absolute inset-x-0 bottom-0 top-20 rounded-3xl bg-gradient-to-b from-transparent via-[#16286e] to-[#5b8cff]" />
         <form onSubmit={submit} className="card light relative z-10 mx-auto w-[calc(100%-1.5rem)] max-w-xl p-5 shadow-2xl sm:w-[calc(100%-4rem)] sm:p-6 md:p-7">
           <div className="relative rounded-lg border-2 border-dashed border-accent bg-soft px-4 py-8 text-center">
             <input type="file" accept="video/*" aria-label="Video file" onChange={pick} disabled={busy} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
