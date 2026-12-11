@@ -5,7 +5,7 @@ from bson import ObjectId
 from bson.errors import InvalidId
 from dotenv import load_dotenv
 from flask import (Flask, g, request, redirect, url_for, session,
-                   render_template, flash)
+                   jsonify, send_from_directory)
 from pymongo import MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -27,9 +27,11 @@ os.makedirs(UPLOADS, exist_ok=True)
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
 FB_API = "v19.0"
 
-app = Flask(__name__)
+app = Flask(__name__, static_folder=None)
 app.secret_key = E("SECRET_KEY", "dev-only-change-me")
 app.config["MAX_CONTENT_LENGTH"] = 4 * 1024 ** 3  # 4 GB
+app.config.update(SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=BASE.startswith("https"),
+                  PERMANENT_SESSION_LIFETIME=dt.timedelta(days=30))
 
 # ---------- MongoDB ----------
 if not E("MONGODB_URI"):
@@ -51,12 +53,10 @@ def doc(d):
 def now_utc():
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
-@app.template_filter("from_json")
-def from_json(s):
-    return s if isinstance(s, dict) else json.loads(s or "{}")
+# ---------- accounts & JSON API ----------
+def err(msg, code=400):
+    return jsonify(error=msg), code
 
-
-# ---------- accounts ----------
 def me():
     if "me" not in g:
         try:
@@ -65,111 +65,100 @@ def me():
             g.me = None
     return g.me
 
-def login_required(f):
+def login_required(f):  # for /api routes: answer 401 JSON
     @wraps(f)
     def wrap(*a, **k):
         if not me():
-            session.clear()
-            return redirect(url_for("login"))
+            return err("Please log in.", 401)
         return f(*a, **k)
     return wrap
 
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if request.method == "POST":
-        u = users.find_one({"username": request.form["username"].strip().lower()})
-        if u and check_password_hash(u["pw"], request.form["password"]):
-            session["uid"] = str(u["_id"])
-            return redirect("/")
-        flash("Wrong username or password.")
-    return render_template("auth.html", mode="login")
+def page_login_required(f):  # for browser redirects (OAuth)
+    @wraps(f)
+    def wrap(*a, **k):
+        if not me():
+            return redirect("/login")
+        return f(*a, **k)
+    return wrap
 
-@app.route("/register", methods=["GET", "POST"])
-def register():
-    if request.method == "POST":
-        name, pw = request.form["username"].strip().lower(), request.form["password"]
-        if request.form["invite"] != E("INVITE_CODE", "letmein"):
-            flash("That invite code is not valid.")
-        elif len(name) < 3 or len(pw) < 6:
-            flash("Username needs 3+ characters and password 6+.")
-        else:
-            try:
-                r = users.insert_one({"username": name, "pw": generate_password_hash(pw),
-                                      "google_token": None, "fb_page_id": None,
-                                      "fb_page_name": None, "fb_page_token": None})
-                session["uid"] = str(r.inserted_id)
-                return redirect("/")
-            except DuplicateKeyError:
-                flash("That username is taken.")
-    return render_template("auth.html", mode="register")
+def user_json(u):
+    return {"username": u["username"], "youtube": bool(u.get("google_token")),
+            "facebook": bool(u.get("fb_page_token")), "fb_page_name": u.get("fb_page_name")}
 
-@app.route("/logout")
-def logout():
+def post_json(p):
+    return {"id": str(p["_id"]), "title": p["title"], "platforms": p["platforms"],
+            "publish_at": p["publish_at"], "status": p["status"], "results": p.get("results") or {}}
+
+@app.get("/api/me")
+@login_required
+def api_me():
+    return jsonify(user_json(me()))
+
+@app.post("/api/login")
+def api_login():
+    d = request.get_json(silent=True) or {}
+    u = users.find_one({"username": str(d.get("username", "")).strip().lower()})
+    if u and check_password_hash(u["pw"], str(d.get("password", ""))):
+        session.permanent = True
+        session["uid"] = str(u["_id"])
+        return jsonify(user_json(u))
+    return err("Wrong username or password.", 401)
+
+@app.post("/api/register")
+def api_register():
+    d = request.get_json(silent=True) or {}
+    name, pw = str(d.get("username", "")).strip().lower(), str(d.get("password", ""))
+    if d.get("invite") != E("INVITE_CODE", "letmein"):
+        return err("That invite code is not valid.")
+    if len(name) < 3 or len(pw) < 6:
+        return err("Username needs 3+ characters and password 6+.")
+    try:
+        r = users.insert_one({"username": name, "pw": generate_password_hash(pw),
+                              "google_token": None, "fb_page_id": None,
+                              "fb_page_name": None, "fb_page_token": None})
+    except DuplicateKeyError:
+        return err("That username is taken.")
+    session.permanent = True
+    session["uid"] = str(r.inserted_id)
+    return jsonify(user_json(users.find_one({"_id": r.inserted_id})))
+
+@app.post("/api/logout")
+def api_logout():
     session.clear()
-    return redirect(url_for("login"))
+    return jsonify(ok=True)
 
-
-# ---------- dashboard & posts ----------
-def my_posts():
-    return [doc(p) for p in posts.find({"user_id": session["uid"]})]
-
-def post_dicts(rows):
-    return [{"id": r["id"], "title": r["title"], "publish_at": r["publish_at"],
-             "status": r["status"]} for r in rows]
-
-@app.route("/")
+@app.get("/api/posts")
 @login_required
-def index():
-    rows = my_posts()
-    active = sorted([r for r in rows if r["status"] in ("scheduled", "posting")], key=lambda r: r["publish_at"])
-    past = sorted([r for r in rows if r["status"] not in ("scheduled", "posting")],
-                  key=lambda r: r["publish_at"], reverse=True)
-    stats = {"scheduled": len(active), "done": sum(r["status"] == "done" for r in rows),
-             "failed": sum(r["status"] == "failed" for r in rows)}
-    return render_template("dashboard.html", u=me(), posts=(active + past)[:8], stats=stats,
-                           posts_json=post_dicts(rows))
+def api_posts():
+    rows = posts.find({"user_id": session["uid"]}).sort("publish_at", 1)
+    return jsonify([post_json(p) for p in rows])
 
-@app.route("/accounts")
+@app.post("/api/posts")
 @login_required
-def accounts():
-    return render_template("accounts.html", u=me())
-
-@app.route("/calendar")
-@login_required
-def calendar():
-    return render_template("calendar.html", u=me(), posts_json=post_dicts(my_posts()))
-
-@app.route("/new", methods=["GET", "POST"])
-@login_required
-def new_post():
-    u = me()
-    if request.method == "GET":
-        return render_template("new.html", u=u)
-    back = redirect(url_for("new_post"))
-    f = request.files.get("video")
-    plats = request.form.getlist("platforms")
-    title = request.form["title"].strip()
+def api_new_post():
+    u, f = me(), request.files.get("video")
+    plats = [p for p in request.form.getlist("platforms") if p in ("youtube", "facebook")]
+    title = request.form.get("title", "").strip()
     try:
         when = dt.datetime.fromisoformat(request.form["publish_at_utc"].replace("Z", "+00:00"))
         when = when.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     except Exception:
-        flash("Pick a valid date and time."); return back
+        return err("Pick a valid date and time.")
     ext = os.path.splitext(f.filename)[1].lower() if f else ""
     if not f or ext not in VIDEO_EXT:
-        flash("Choose a video file (mp4, mov, avi, mkv, webm)."); return back
+        return err("Choose a video file (mp4, mov, avi, mkv, webm).")
     if not title or not plats:
-        flash("Add a title and pick at least one platform."); return back
+        return err("Add a title and pick at least one platform.")
     if "youtube" in plats and not u.get("google_token"):
-        flash("Connect YouTube first."); return back
+        return err("Connect YouTube first.")
     if "facebook" in plats and not u.get("fb_page_token"):
-        flash("Connect Facebook first."); return back
+        return err("Connect Facebook first.")
     name = uuid.uuid4().hex + ext
     f.save(os.path.join(UPLOADS, name))
-    posts.insert_one({"user_id": session["uid"], "filename": name, "title": title,
-                      "description": request.form.get("description", ""), "platforms": plats,
-                      "publish_at": when, "status": "scheduled", "results": {}})
-    flash("Scheduled. It will post automatically at the chosen time.")
-    return redirect("/")
+    r = posts.insert_one({"user_id": session["uid"], "filename": name, "title": title,
+                          "description": request.form.get("description", ""), "platforms": plats,
+                          "publish_at": when, "status": "scheduled", "results": {}})
+    return jsonify(id=str(r.inserted_id)), 201
 
 def own_post(pid):
     try:
@@ -177,26 +166,29 @@ def own_post(pid):
     except InvalidId:
         return None
 
-@app.post("/delete/<pid>")
+@app.delete("/api/posts/<pid>")
 @login_required
-def delete_post(pid):
+def api_delete_post(pid):
     p = own_post(pid)
-    if p and p["status"] != "posting":
-        try: os.remove(os.path.join(UPLOADS, p["filename"]))
-        except OSError: pass
-        posts.delete_one({"_id": p["_id"]})
-    return redirect("/")
+    if not p:
+        return err("Not found.", 404)
+    if p["status"] == "posting":
+        return err("This video is uploading right now.")
+    try: os.remove(os.path.join(UPLOADS, p["filename"]))
+    except OSError: pass
+    posts.delete_one({"_id": p["_id"]})
+    return jsonify(ok=True)
 
-@app.post("/retry/<pid>")
+@app.post("/api/posts/<pid>/retry")
 @login_required
-def retry_post(pid):
+def api_retry_post(pid):
     p = own_post(pid)
-    if p and p["status"] == "failed":
-        if os.path.exists(os.path.join(UPLOADS, p["filename"])):
-            posts.update_one({"_id": p["_id"]}, {"$set": {"status": "scheduled"}})
-        else:
-            flash("The video file is gone (the server restarted). Delete this and upload it again.")
-    return redirect("/")
+    if not p or p["status"] != "failed":
+        return err("Nothing to retry.", 404)
+    if not os.path.exists(os.path.join(UPLOADS, p["filename"])):
+        return err("The video file is gone (the server restarted). Delete this and upload it again.")
+    posts.update_one({"_id": p["_id"]}, {"$set": {"status": "scheduled"}})
+    return jsonify(ok=True)
 
 
 # ---------- Google / YouTube ----------
@@ -208,7 +200,7 @@ def gflow():
                                    redirect_uri=BASE + "/google/callback")
 
 @app.route("/connect/google")
-@login_required
+@page_login_required
 def connect_google():
     flow = gflow()
     url, state = flow.authorization_url(access_type="offline", prompt="consent")
@@ -216,17 +208,16 @@ def connect_google():
     return redirect(url)
 
 @app.route("/google/callback")
-@login_required
+@page_login_required
 def google_callback():
     if request.args.get("state") != session.get("g_state") or "error" in request.args:
-        flash("YouTube connection was cancelled."); return redirect(url_for("accounts"))
+        return redirect("/accounts?error=YouTube+connection+was+cancelled")
     flow = gflow()
     flow.code_verifier = session.get("g_cv")
     flow.fetch_token(authorization_response=BASE + request.full_path)
     users.update_one({"_id": ObjectId(session["uid"])},
                      {"$set": {"google_token": flow.credentials.to_json()}})
-    flash("YouTube connected.")
-    return redirect(url_for("accounts"))
+    return redirect("/accounts?connected=YouTube")
 
 def upload_youtube(u, p):
     creds = Credentials.from_authorized_user_info(json.loads(u["google_token"]))
@@ -243,7 +234,7 @@ def upload_youtube(u, p):
 
 # ---------- Facebook Page ----------
 @app.route("/connect/facebook")
-@login_required
+@page_login_required
 def connect_facebook():
     session["fb_state"] = uuid.uuid4().hex
     q = requests.Request("GET", f"https://www.facebook.com/{FB_API}/dialog/oauth", params={
@@ -253,10 +244,10 @@ def connect_facebook():
     return redirect(q.url)
 
 @app.route("/facebook/callback")
-@login_required
+@page_login_required
 def facebook_callback():
     if request.args.get("state") != session.get("fb_state") or "code" not in request.args:
-        flash("Facebook connection was cancelled."); return redirect(url_for("accounts"))
+        return redirect("/accounts?error=Facebook+connection+was+cancelled")
     g_url = f"https://graph.facebook.com/{FB_API}"
     r = requests.get(g_url + "/oauth/access_token", params={
         "client_id": E("FB_APP_ID"), "client_secret": E("FB_APP_SECRET"),
@@ -267,13 +258,12 @@ def facebook_callback():
     pages = requests.get(g_url + "/me/accounts",
                          params={"access_token": r.get("access_token", "")}).json().get("data", [])
     if not pages:
-        flash("No Facebook Page found. You must be an admin of a Page."); return redirect(url_for("accounts"))
+        return redirect("/accounts?error=No+Facebook+Page+found.+You+must+be+an+admin+of+a+Page")
     pg = pages[0]  # first Page the user manages
     users.update_one({"_id": ObjectId(session["uid"])},
                      {"$set": {"fb_page_id": pg["id"], "fb_page_name": pg["name"],
                                "fb_page_token": pg["access_token"]}})
-    flash(f"Facebook Page connected: {pg['name']}")
-    return redirect(url_for("accounts"))
+    return redirect("/accounts?connected=Facebook")
 
 def upload_facebook(u, p):
     with open(os.path.join(UPLOADS, p["filename"]), "rb") as fh:
@@ -285,14 +275,15 @@ def upload_facebook(u, p):
         raise RuntimeError(r.get("error", {}).get("message", str(r)))
     return "https://facebook.com/" + r["id"]
 
-@app.post("/disconnect/<platform>")
+@app.post("/api/disconnect/<platform>")
 @login_required
 def disconnect(platform):
     fields = {"youtube": {"google_token": None},
               "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None}}
-    if platform in fields:
-        users.update_one({"_id": ObjectId(session["uid"])}, {"$set": fields[platform]})
-    return redirect(url_for("accounts"))
+    if platform not in fields:
+        return err("Unknown platform.", 404)
+    users.update_one({"_id": ObjectId(session["uid"])}, {"$set": fields[platform]})
+    return jsonify(user_json(users.find_one({"_id": ObjectId(session["uid"])})))
 
 
 # ---------- scheduler ----------
@@ -326,6 +317,21 @@ posts.update_many({"status": "posting"}, {"$set": {"status": "scheduled"}})  # r
 sched = BackgroundScheduler(daemon=True)
 sched.add_job(run_due, "interval", seconds=30, max_instances=1, coalesce=True)
 sched.start()
+
+# ---------- serve the React app ----------
+DIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "frontend", "dist")
+
+@app.get("/", defaults={"path": ""})
+@app.get("/<path:path>")
+def spa(path):
+    if path.startswith("api/"):
+        return err("Not found.", 404)
+    if path and os.path.isfile(os.path.join(DIST, path)):
+        return send_from_directory(DIST, path)
+    if not os.path.isfile(os.path.join(DIST, "index.html")):
+        return "Frontend not built. Run: cd frontend && npm install && npm run build", 503
+    return send_from_directory(DIST, "index.html")
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(E("PORT", 5000)), debug=False)

@@ -1,48 +1,22 @@
 # Reelclock: schedule YouTube + Facebook videos
 
-Friends log in (invite code), connect their own YouTube channel and Facebook Page,
-upload a video, pick a time, and the server posts it on time.
+React + Tailwind front end (`frontend/`), Flask JSON API + scheduler (`app.py`), MongoDB storage.
+The status list refreshes live every 5 seconds, uploads show a progress bar.
 
-## Run
-    python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
-    pip install -r requirements.txt
-    cp .env.example .env     # then fill in the values below
-    python app.py            # http://localhost:5000
+## Run with Docker (builds the React app too)
+    cp .env.example .env   # fill in values
+    docker compose up -d --build     # http://localhost:8000
+On Koyeb: builder = Dockerfile, port 8000, set the env variables from `.env.example`.
 
-Production: `gunicorn -w 1 --threads 4 -b 0.0.0.0:8000 --timeout 3600 app:app`
-(keep exactly 1 worker so the scheduler runs once) behind HTTPS (Caddy/nginx).
-The server must stay running: it uploads at the scheduled time.
+## Develop locally (two terminals)
+    pip install -r requirements.txt && python app.py          # API on :5000
+    cd frontend && npm install && npm run dev                 # UI on :5173 (proxies /api to :5000)
 
-## Google (YouTube)
-1. console.cloud.google.com -> new project -> enable **YouTube Data API v3**.
-2. OAuth consent screen: External, add each friend's Google email as a **Test user**.
-3. Credentials -> OAuth client ID (Web). Redirect URI: `BASE_URL/google/callback`.
-4. Put client ID/secret in `.env`.
-Note: unaudited projects upload as private-locked videos and test tokens expire after
-7 days. Apply for Google's API audit (or publish the app) for real use. ~6 uploads/day quota.
-
-## Facebook
-1. developers.facebook.com -> create App (type Business) -> add **Facebook Login**.
-2. Valid OAuth Redirect URI: `BASE_URL/facebook/callback`.
-3. Add friends under App roles (Testers/Developers) while in Development mode.
-   Permissions: pages_show_list, pages_read_engagement, pages_manage_posts, publish_video
-   (need App Review for non-role users).
-4. Put App ID/secret in `.env`. Works for Pages you admin, not personal profiles.
-
-## Files
-- `app.py` routes, OAuth, uploaders, scheduler (checks every 30 s)
-- `templates/` the website
-- MongoDB stores users and the schedule (set `MONGODB_URI`). `data/uploads/` holds queued videos until they post
-
-## Docker
-    cp .env.example .env     # fill in values; set BASE_URL (e.g. http://localhost:8000)
-    docker compose up -d --build
-Open http://localhost:8000. The SQLite DB and queued videos persist in `./data`.
-Register `BASE_URL/google/callback` and `BASE_URL/facebook/callback` as redirect URIs.
-For a public server, put Caddy or nginx with HTTPS in front of port 8000.
-
-## MongoDB
-Set `MONGODB_URI` (and optionally `MONGODB_DB`, default `reelclock`).
-Atlas: allow network access from `0.0.0.0/0` (Koyeb has no fixed IP) and URL-encode special
-characters in the password. Accounts and the schedule now survive restarts.
-Queued video files still live on the server disk, so a restart before a post is due loses the file.
+## Setup notes
+- `MONGODB_URI`: Atlas must allow `0.0.0.0/0`; URL-encode special characters in the password.
+- Google: enable YouTube Data API v3, add test users, redirect URI `BASE_URL/google/callback`.
+  Test mode tokens expire after 7 days; unaudited projects may upload as private.
+- Facebook: Facebook Login, redirect URI `BASE_URL/facebook/callback`, testers under App roles.
+  Works for Pages you admin, not personal profiles.
+- Queued videos live on the server disk (`data/uploads`) until posted. Free hosts that restart or
+  sleep lose them and cannot post while asleep.
