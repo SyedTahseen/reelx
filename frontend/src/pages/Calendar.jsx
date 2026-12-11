@@ -28,6 +28,7 @@ const DOT = {
   done: "bg-ok",
   failed: "bg-bad",
 };
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const hm = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const p2 = (n) => String(n).padStart(2, "0");
 const isoDay = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
@@ -108,14 +109,14 @@ export default function Calendar() {
   return (
     <>
       <PageHead
-        eyebrow="Release Calendar"
+        eyebrow="Calendar"
         title={cur.toLocaleString([], { month: "long", year: "numeric" })}
-        sub="Visualize your entire monthly publishing schedule and inspect daily releases."
+        sub="Select any day to review queued videos or schedule a new release."
       >
-        <div className="flex items-center gap-1.5 rounded-xl border border-line bg-panel p-1">
+        <div className="flex items-center gap-1 rounded-full border border-line bg-panel p-1">
           <button
             type="button"
-            className="rounded-lg p-2 text-mute transition hover:bg-elev hover:text-ink"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-mute transition hover:bg-elev hover:text-ink"
             aria-label="Previous month"
             onClick={() => move(-1)}
           >
@@ -123,14 +124,14 @@ export default function Calendar() {
           </button>
           <button
             type="button"
-            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-elev"
+            className="rounded-full px-3 py-1 text-xs font-semibold text-ink transition hover:bg-elev"
             onClick={goToday}
           >
             Today
           </button>
           <button
             type="button"
-            className="rounded-lg p-2 text-mute transition hover:bg-elev hover:text-ink"
+            className="flex h-8 w-8 items-center justify-center rounded-full text-mute transition hover:bg-elev hover:text-ink"
             aria-label="Next month"
             onClick={() => move(1)}
           >
@@ -138,13 +139,13 @@ export default function Calendar() {
           </button>
         </div>
         <Link to={`/new?date=${isoDay(sel)}`} className="btn">
-          <Plus size={16} strokeWidth={2.5} />
+          <Plus size={15} strokeWidth={2.5} />
           Schedule
         </Link>
       </PageHead>
 
       {/* Legend */}
-      <div className="mb-4 flex flex-wrap items-center gap-4 text-xs text-mute">
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-mute">
         {[
           ["scheduled", "Scheduled"],
           ["posting", "Publishing"],
@@ -158,16 +159,17 @@ export default function Calendar() {
         ))}
       </div>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[1.55fr_1fr]">
         {/* Month Grid */}
-        <div className="overflow-hidden rounded-2xl border border-line/80 bg-line/70 shadow-card">
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-line bg-line">
           <div className="grid grid-cols-7 gap-px">
-            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+            {WEEKDAYS.map((d) => (
               <div
                 key={d}
-                className="bg-night/90 py-2.5 text-center font-mono text-[11px] font-semibold uppercase tracking-wider text-mute"
+                className="bg-night py-2.5 text-center font-mono text-[11px] font-semibold uppercase tracking-wider text-mute"
               >
-                {d}
+                <span className="sm:hidden">{d[0]}</span>
+                <span className="hidden sm:inline">{d}</span>
               </div>
             ))}
 
@@ -183,18 +185,14 @@ export default function Calendar() {
                   key={+d}
                   onClick={() => setSel(d)}
                   aria-label={d.toDateString()}
-                  className={`group relative flex min-h-[68px] flex-col p-1.5 text-left transition sm:min-h-[104px] sm:p-2 ${
-                    isOtherMonth ? "bg-bg/85 text-mute/50" : "bg-panel/95 text-ink hover:bg-elev/80"
-                  } ${isSelected ? "z-10 ring-2 ring-inset ring-accent bg-soft/45" : ""}`}
+                  className={`relative flex min-h-[56px] min-w-0 flex-col overflow-hidden p-1.5 text-left transition sm:min-h-[96px] sm:p-2 ${
+                    isOtherMonth ? "bg-bg text-mute/50" : "bg-panel text-ink hover:bg-elev/80"
+                  } ${isSelected ? "z-10 bg-soft/45 ring-2 ring-inset ring-accent" : ""}`}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex w-full items-center justify-between gap-1">
                     <span
-                      className={`inline-flex h-6 min-w-[24px] items-center justify-center rounded-full px-1.5 font-mono text-xs font-semibold ${
-                        isToday
-                          ? "bg-accent text-white shadow-glow"
-                          : isSelected
-                          ? "text-accent"
-                          : ""
+                      className={`inline-flex h-6 min-w-[24px] items-center justify-center rounded-full px-1 font-mono text-xs font-semibold ${
+                        isToday ? "bg-accent text-white" : isSelected ? "text-accent" : ""
                       }`}
                     >
                       {d.getDate()}
@@ -213,13 +211,13 @@ export default function Calendar() {
                     ))}
                   </div>
 
-                  {/* Desktop/tablet pills */}
-                  <div className="mt-1.5 hidden w-full space-y-1 sm:block">
+                  {/* Tablet/Desktop pills */}
+                  <div className="mt-1.5 hidden w-full min-w-0 space-y-1 sm:block">
                     {dayPosts.slice(0, 2).map((p) => (
                       <div
                         key={p.id}
                         title={`${hm(p.d)} — ${p.title}`}
-                        className={`truncate rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${PILL[p.status]}`}
+                        className={`truncate rounded border px-1.5 py-0.5 text-[11px] font-medium ${PILL[p.status]}`}
                       >
                         <span className="opacity-75">{hm(p.d)}</span> {p.title}
                       </div>
@@ -237,24 +235,20 @@ export default function Calendar() {
         </div>
 
         {/* Selected Day Inspector */}
-        <section className="card xl:sticky xl:top-8">
-          <div className="flex items-start justify-between gap-3 border-b border-line/60 pb-4">
-            <div>
-              <div className="eyebrow">Selected Day</div>
-              <h2 className="mt-1.5 font-display text-xl font-bold text-ink">
+        <section className="card min-w-0 xl:sticky xl:top-24">
+          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line/70 pb-4">
+            <div className="min-w-0">
+              <div className="eyebrow">Selected day</div>
+              <h2 className="mt-1.5 font-display text-xl font-semibold text-ink">
                 {sel.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}
               </h2>
               <p className="mt-0.5 text-xs text-mute">
                 {selectedPosts.length === 0
-                  ? "No releases scheduled"
-                  : `${selectedPosts.length} release${selectedPosts.length === 1 ? "" : "s"} queued`}
+                  ? "No videos scheduled"
+                  : `${selectedPosts.length} video${selectedPosts.length === 1 ? "" : "s"} scheduled`}
               </p>
             </div>
-            <Link
-              to={`/new?date=${isoDay(sel)}`}
-              className="btn-secondary btn-sm shrink-0"
-              title="Schedule video on this day"
-            >
+            <Link to={`/new?date=${isoDay(sel)}`} className="btn-secondary btn-sm shrink-0">
               <CalendarPlus size={14} />
               Add
             </Link>
@@ -265,14 +259,11 @@ export default function Calendar() {
               selectedPosts.map((p) => {
                 const entries = Object.entries(p.results || {});
                 return (
-                  <div
-                    key={p.id}
-                    className="rounded-xl border border-line/70 bg-bg/60 p-3.5 transition hover:border-line"
-                  >
+                  <div key={p.id} className="rounded-xl border border-line/80 bg-bg/70 p-3.5">
                     <div className="flex items-start gap-3">
                       <VideoTile id={p.id} size="sm" />
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-bold text-ink">{p.title}</div>
+                        <div className="truncate text-sm font-semibold text-ink">{p.title}</div>
                         <div className="mt-1 flex items-center gap-1.5 text-xs text-mute">
                           <Clock size={12} />
                           {hm(p.d)}
@@ -295,7 +286,7 @@ export default function Calendar() {
                               href={v.link}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold capitalize text-accent hover:bg-accent/20"
+                              className="inline-flex items-center gap-1 rounded-full border border-accent/30 bg-accent/10 px-2.5 py-0.5 text-[11px] font-semibold capitalize text-accent hover:bg-accent/20"
                             >
                               {k} <ArrowUpRight size={11} />
                             </a>
@@ -311,14 +302,14 @@ export default function Calendar() {
                           className="mt-2.5 flex items-start gap-1.5 rounded-lg bg-bad/10 px-2.5 py-1.5 text-[11px] text-bad"
                         >
                           <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-                          <span className="break-words">
+                          <span className="min-w-0 break-words">
                             <strong className="capitalize">{k}:</strong> {v.error}
                           </span>
                         </div>
                       ))}
 
                     {p.status !== "posting" && (
-                      <div className="mt-3 flex items-center justify-end gap-2 border-t border-line/50 pt-2.5">
+                      <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-line/60 pt-2.5">
                         {p.status === "failed" && (
                           <button
                             type="button"
@@ -332,7 +323,7 @@ export default function Calendar() {
                         )}
                         <button
                           type="button"
-                          className="btn-ghost btn-sm hover:border-bad/30 hover:bg-bad/10 hover:text-bad"
+                          className="btn-ghost btn-sm hover:border-bad/35 hover:bg-bad/10 hover:text-bad"
                           disabled={busyId === p.id}
                           onClick={() => handleDelete(p)}
                         >
@@ -345,10 +336,10 @@ export default function Calendar() {
                 );
               })
             ) : (
-              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line/80 bg-bg/40 px-5 py-10 text-center">
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line bg-bg/50 px-5 py-10 text-center">
                 <CalendarPlus size={22} className="text-mute" />
-                <p className="mt-2.5 text-sm font-semibold text-ink">Open slot</p>
-                <p className="mt-1 text-xs text-mute">Nothing is scheduled for this day yet.</p>
+                <p className="mt-2.5 text-sm font-semibold text-ink">Open day</p>
+                <p className="mt-1 text-xs text-mute">Nothing scheduled on this date.</p>
                 <Link to={`/new?date=${isoDay(sel)}`} className="btn btn-sm mt-4">
                   <Plus size={14} />
                   Schedule for {sel.toLocaleDateString([], { month: "short", day: "numeric" })}

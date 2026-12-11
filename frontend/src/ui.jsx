@@ -23,9 +23,9 @@ export function relTime(utcStr) {
 }
 
 const TILE_STYLES = [
-  "from-[#3047d4] via-[#4b6bff] to-[#1d2b7a]",
+  "from-[#1d39a8] via-[#2b5ef0] to-[#121e54]",
   "from-[#0f766e] via-[#14b8a6] to-[#0b3b3c]",
-  "from-[#6d28d9] via-[#8b5cf6] to-[#34166b]",
+  "from-[#5b21b6] via-[#7c3aed] to-[#2e1065]",
   "from-[#c2410c] via-[#f97316] to-[#5a1e0a]",
   "from-[#0369a1] via-[#0ea5e9] to-[#0c2d48]",
 ];
@@ -33,18 +33,17 @@ const TILE_STYLES = [
 export const tile = (id = "0000") =>
   `bg-gradient-to-br ${TILE_STYLES[parseInt(id.slice(-4), 16) % TILE_STYLES.length] || TILE_STYLES[0]}`;
 
-export const Logo = ({ s = 32 }) => (
+export const Logo = ({ s = 28 }) => (
   <svg width={s} height={s} viewBox="0 0 36 36" aria-hidden="true" className="shrink-0">
     <defs>
       <linearGradient id="rc-logo-grad" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="#6c8eff" />
-        <stop offset="100%" stopColor="#3c59ee" />
+        <stop offset="0%" stopColor="#4f86ff" />
+        <stop offset="100%" stopColor="#2451e8" />
       </linearGradient>
     </defs>
     <rect width="36" height="36" rx="10" fill="url(#rc-logo-grad)" />
-    <rect x="0.75" y="0.75" width="34.5" height="34.5" rx="9.25" fill="none" stroke="#ffffff" strokeOpacity="0.22" strokeWidth="1.5" />
-    <circle cx="18" cy="18" r="9.5" fill="none" stroke="#ffffff" strokeWidth="2.3" strokeOpacity="0.95" />
-    <path d="M18 18v-5.5M18 18l4.5 2.2" stroke="#ffffff" strokeWidth="2.3" strokeLinecap="round" fill="none" />
+    <circle cx="18" cy="18" r="9.5" fill="none" stroke="#ffffff" strokeWidth="2.4" />
+    <path d="M18 18v-5.5M18 18l4.5 2.2" stroke="#ffffff" strokeWidth="2.4" strokeLinecap="round" fill="none" />
   </svg>
 );
 
@@ -66,7 +65,7 @@ export const FB = ({ s = 18 }) => (
 );
 
 export const Play = ({ size = 18 }) => (
-  <PlayIcon size={size} className="fill-white/90 text-white/90 translate-x-[1px]" aria-hidden="true" />
+  <PlayIcon size={size} className="translate-x-[1px] fill-white/95 text-white/95" aria-hidden="true" />
 );
 
 export function VideoTile({ id, size = "md" }) {
@@ -75,24 +74,16 @@ export function VideoTile({ id, size = "md" }) {
       ? "h-12 w-20 rounded-lg"
       : size === "lg"
       ? "aspect-video w-full rounded-xl"
-      : "h-14 w-24 rounded-xl sm:h-[68px] sm:w-28";
+      : "h-14 w-24 rounded-xl sm:h-16 sm:w-28";
 
   return (
     <div
-      className={`relative grid flex-none place-items-center overflow-hidden border border-white/10 shadow-inner ${dims} ${tile(
+      className={`relative grid flex-none place-items-center overflow-hidden border border-white/10 ${dims} ${tile(
         id
       )}`}
     >
-      <div
-        aria-hidden
-        className="absolute inset-0 opacity-25"
-        style={{
-          backgroundImage:
-            "radial-gradient(circle at 20% 20%, rgba(255,255,255,0.45), transparent 55%), linear-gradient(135deg, transparent 48%, rgba(0,0,0,0.35) 100%)",
-        }}
-      />
       <div className="relative flex h-8 w-8 items-center justify-center rounded-full bg-black/30 backdrop-blur-sm ring-1 ring-white/25">
-        <Play size={14} />
+        <Play size={13} />
       </div>
     </div>
   );
@@ -100,7 +91,7 @@ export function VideoTile({ id, size = "md" }) {
 
 const BADGE_CFG = {
   scheduled: { cls: "bg-warn/12 text-warn ring-warn/25", dot: "bg-warn", label: "Scheduled" },
-  posting: { cls: "bg-accent/15 text-accent ring-accent/30", dot: "bg-accent animate-ping", label: "Publishing" },
+  posting: { cls: "bg-accent/15 text-accent ring-accent/30", dot: "bg-accent", label: "Publishing" },
   done: { cls: "bg-ok/12 text-ok ring-ok/25", dot: "bg-ok", label: "Published" },
   failed: { cls: "bg-bad/12 text-bad ring-bad/25", dot: "bg-bad", label: "Failed" },
   connected: { cls: "bg-ok/12 text-ok ring-ok/25", dot: "bg-ok", label: "Connected" },
@@ -111,13 +102,13 @@ export function Badge({ s }) {
   const c = BADGE_CFG[s] || BADGE_CFG.scheduled;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide ring-1 ring-inset ${c.cls}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ring-1 ring-inset ${c.cls}`}
     >
       <span className="relative flex h-1.5 w-1.5">
         {s === "posting" && (
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75" />
         )}
-        <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${c.dot.replace(" animate-ping", "")}`} />
+        <span className={`relative inline-flex h-1.5 w-1.5 rounded-full ${c.dot}`} />
       </span>
       {c.label}
     </span>
@@ -128,13 +119,13 @@ export function Plats({ p = [], compact = false }) {
   return (
     <div className="inline-flex flex-wrap items-center gap-1.5">
       {p.includes("youtube") && (
-        <span className="inline-flex items-center gap-1.5 rounded-md border border-line/80 bg-elev/80 px-2 py-0.5 text-[11px] font-medium text-ink/90">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-0.5 text-[11px] font-medium text-ink/90">
           <YT s={12} />
           {!compact && <span>YouTube</span>}
         </span>
       )}
       {p.includes("facebook") && (
-        <span className="inline-flex items-center gap-1.5 rounded-md border border-line/80 bg-elev/80 px-2 py-0.5 text-[11px] font-medium text-ink/90">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-0.5 text-[11px] font-medium text-ink/90">
           <FB s={13} />
           {!compact && <span>Facebook</span>}
         </span>
@@ -144,16 +135,13 @@ export function Plats({ p = [], compact = false }) {
 }
 
 export const PageHead = ({ eyebrow, title, sub, children }) => (
-  <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+  <div className="mb-7 flex flex-col gap-4 sm:mb-9 md:flex-row md:items-end md:justify-between">
     <div className="min-w-0">
-      <div className="eyebrow">
-        <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-        {eyebrow}
-      </div>
-      <h1 className="mt-2 break-words font-display text-3xl font-bold tracking-tight text-ink sm:text-4xl">
+      <div className="eyebrow">{eyebrow}</div>
+      <h1 className="mt-2.5 break-words font-display text-3xl font-semibold leading-[1.08] tracking-tight text-ink sm:text-4xl lg:text-[46px]">
         {title}
       </h1>
-      {sub && <p className="mt-2 max-w-xl text-sm leading-relaxed text-mute sm:text-[15px]">{sub}</p>}
+      {sub && <p className="mt-3 max-w-lg text-sm leading-relaxed text-mute sm:text-[15px]">{sub}</p>}
     </div>
     {children && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{children}</div>}
   </div>
@@ -164,15 +152,15 @@ export function ToastViewport({ toasts, dismiss }) {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed right-4 top-4 z-50 flex w-[calc(100vw-2rem)] max-w-sm flex-col gap-2.5 sm:right-6 sm:top-6"
+      className="pointer-events-none fixed right-3 top-3 z-50 flex w-[calc(100vw-1.5rem)] max-w-sm flex-col gap-2.5 sm:right-6 sm:top-6"
     >
       {toasts.map((t) => {
         const Icon = t.type === "error" ? AlertCircle : t.type === "info" ? Info : CheckCircle2;
         const tone =
           t.type === "error"
-            ? "border-bad/35 bg-[#1b1115]/95 text-ink"
+            ? "border-bad/35 bg-[#1b1114]/95 text-ink"
             : t.type === "info"
-            ? "border-accent/35 bg-[#111626]/95 text-ink"
+            ? "border-accent/35 bg-[#111524]/95 text-ink"
             : "border-ok/35 bg-[#0f1c18]/95 text-ink";
         const iconTone =
           t.type === "error" ? "text-bad" : t.type === "info" ? "text-accent" : "text-ok";
@@ -183,7 +171,7 @@ export function ToastViewport({ toasts, dismiss }) {
             className={`pointer-events-auto flex animate-fadeUp items-start gap-3 rounded-xl border px-4 py-3 shadow-2xl backdrop-blur-md ${tone}`}
           >
             <Icon size={18} className={`mt-0.5 shrink-0 ${iconTone}`} />
-            <p className="flex-1 text-sm font-medium leading-snug">{t.message}</p>
+            <p className="flex-1 break-words text-sm font-medium leading-snug">{t.message}</p>
             <button
               type="button"
               onClick={() => dismiss(t.id)}
@@ -212,7 +200,7 @@ export function ConfirmDialog({ dialog, onClose }) {
   if (!dialog) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       onClick={() => onClose(false)}
     >
       <div
@@ -222,11 +210,11 @@ export function ConfirmDialog({ dialog, onClose }) {
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-md animate-fadeUp rounded-2xl border border-line bg-panel p-6 shadow-2xl"
       >
-        <h3 id="confirm-dialog-title" className="font-display text-lg font-bold text-ink">
+        <h3 id="confirm-dialog-title" className="font-display text-lg font-semibold text-ink">
           {dialog.title}
         </h3>
         {dialog.message && <p className="mt-2 text-sm leading-relaxed text-mute">{dialog.message}</p>}
-        <div className="mt-6 flex items-center justify-end gap-2.5">
+        <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5">
           <button type="button" className="btn-ghost" onClick={() => onClose(false)}>
             {dialog.cancelLabel || "Cancel"}
           </button>
