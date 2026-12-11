@@ -108,8 +108,7 @@ def parse_publish_utc(raw):
     return when.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
-def google_scopes_of(u):
-    tok = u.get("google_token")
+def scopes_from_token_json(tok):
     if not tok:
         return set()
     try:
@@ -122,15 +121,135 @@ def google_scopes_of(u):
         return set()
 
 
-def google_creds(u):
-    if not u.get("google_token"):
+def public_yt_channel(ch):
+    if not ch:
         return None
-    creds = Credentials.from_authorized_user_info(json.loads(u["google_token"]))
+    return {
+        "id": ch.get("id") or "primary",
+        "title": ch.get("title") or "YouTube Channel",
+        "handle": ch.get("handle") or "",
+        "description": ch.get("description") or "",
+        "avatar": ch.get("avatar"),
+        "subscribers": ch.get("subscribers"),
+        "videos": ch.get("videos"),
+        "views": ch.get("views"),
+        "url": ch.get("url"),
+        "drive": bool(ch.get("drive")),
+        "yt_read": bool(ch.get("yt_read")),
+        "synced_at": ch.get("synced_at"),
+    }
+
+
+def user_yt_channels(u):
+    raw = u.get("yt_channels") or []
+    out = []
+    for item in raw:
+        if item and item.get("google_token"):
+            entry = dict(item)
+            sc = scopes_from_token_json(entry["google_token"])
+            entry["id"] = entry.get("id") or "primary"
+            entry["title"] = entry.get("title") or "YouTube Channel"
+            entry["drive"] = DRIVE_SCOPE in sc
+            entry["yt_read"] = YT_READ_SCOPE in sc
+            out.append(entry)
+    if out:
+        return out
+    if u.get("google_token"):
+        ch = u.get("yt_channel") or {}
+        sc = scopes_from_token_json(u["google_token"])
+        return [{
+            "id": ch.get("id") or "primary",
+            "title": ch.get("title") or "YouTube Channel",
+            "handle": ch.get("handle") or "",
+            "description": ch.get("description") or "",
+            "avatar": ch.get("avatar"),
+            "subscribers": ch.get("subscribers"),
+            "videos": ch.get("videos"),
+            "views": ch.get("views"),
+            "url": ch.get("url"),
+            "synced_at": ch.get("synced_at"),
+            "google_token": u["google_token"],
+            "drive": DRIVE_SCOPE in sc,
+            "yt_read": YT_READ_SCOPE in sc,
+        }]
+    return []
+
+
+def get_yt_channel_entry(u, channel_id=None, strict=False):
+    chs = user_yt_channels(u)
+    if not chs:
+        return None
+    if channel_id:
+        for c in chs:
+            if c.get("id") == channel_id:
+                return c
+        return None if strict else chs[0]
+    default_id = u.get("yt_default_channel_id")
+    if default_id:
+        for c in chs:
+            if c.get("id") == default_id:
+                return c
+    return chs[0]
+
+
+def sync_yt_default_fields(chs, default_id=None):
+    cleaned = [dict(c) for c in (chs or []) if c and c.get("google_token")]
+    if not cleaned:
+        return {
+            "yt_channels": [],
+            "yt_default_channel_id": None,
+            "google_token": None,
+            "yt_channel": None,
+        }
+    active = next((c for c in cleaned if default_id and c.get("id") == default_id), cleaned[0])
+    return {
+        "yt_channels": cleaned,
+        "yt_default_channel_id": active["id"],
+        "google_token": active["google_token"],
+        "yt_channel": public_yt_channel(active),
+    }
+
+
+def google_scopes_of(u, channel_id=None):
+    if channel_id:
+        entry = get_yt_channel_entry(u, channel_id=channel_id, strict=True)
+        return scopes_from_token_json(entry.get("google_token") if entry else None)
+    all_scopes = set()
+    for ch in user_yt_channels(u):
+        all_scopes |= scopes_from_token_json(ch.get("google_token"))
+    return all_scopes
+
+
+def google_creds(u, channel_id=None, strict=False):
+    entry = get_yt_channel_entry(u, channel_id=channel_id, strict=strict)
+    if not entry or not entry.get("google_token"):
+        return None
+    creds = Credentials.from_authorized_user_info(json.loads(entry["google_token"]))
     if creds.expired and creds.refresh_token:
         creds.refresh(GoogleRequest())
-        users.update_one({"_id": u["_id"]}, {"$set": {"google_token": creds.to_json()}})
-        u["google_token"] = creds.to_json()
+        new_tok = creds.to_json()
+        chs = user_yt_channels(u)
+        for c in chs:
+            if c.get("id") == entry.get("id"):
+                c["google_token"] = new_tok
+                break
+        synced = sync_yt_default_fields(chs, default_id=u.get("yt_default_channel_id"))
+        users.update_one({"_id": u["_id"]}, {"$set": synced})
+        u.update(synced)
     return creds
+
+
+def google_drive_creds(u):
+    chs = user_yt_channels(u)
+    if not chs:
+        return None
+    default_entry = get_yt_channel_entry(u)
+    if default_entry and DRIVE_SCOPE in scopes_from_token_json(default_entry.get("google_token")):
+        return google_creds(u, channel_id=default_entry["id"])
+    for c in chs:
+        if DRIVE_SCOPE in scopes_from_token_json(c.get("google_token")):
+            return google_creds(u, channel_id=c["id"])
+    return None
 
 
 def fetch_youtube_channel(creds):
@@ -164,6 +283,79 @@ def fetch_youtube_channel(creds):
         return None
 
 
+def public_fb_page(pg):
+    if not pg:
+        return None
+    return {
+        "id": pg.get("id"),
+        "name": pg.get("name") or "Facebook Page",
+        "category": pg.get("category"),
+        "followers": pg.get("followers"),
+        "likes": pg.get("likes"),
+        "link": pg.get("link") or (f"https://facebook.com/{pg.get('id')}" if pg.get("id") else None),
+        "avatar": pg.get("avatar"),
+        "synced_at": pg.get("synced_at"),
+    }
+
+
+def user_fb_pages(u):
+    raw = u.get("fb_pages") or []
+    out = [dict(p) for p in raw if p and p.get("id") and p.get("access_token")]
+    if out:
+        return out
+    if u.get("fb_page_id") and u.get("fb_page_token"):
+        pg = u.get("fb_page") or {}
+        return [{
+            "id": u["fb_page_id"],
+            "name": pg.get("name") or u.get("fb_page_name") or "Facebook Page",
+            "category": pg.get("category"),
+            "followers": pg.get("followers"),
+            "likes": pg.get("likes"),
+            "link": pg.get("link") or f"https://facebook.com/{u['fb_page_id']}",
+            "avatar": pg.get("avatar"),
+            "access_token": u["fb_page_token"],
+            "synced_at": pg.get("synced_at"),
+        }]
+    return []
+
+
+def get_fb_page_entry(u, page_id=None, strict=False):
+    pages = user_fb_pages(u)
+    if not pages:
+        return None
+    if page_id:
+        for p in pages:
+            if p.get("id") == page_id:
+                return p
+        return None if strict else pages[0]
+    default_id = u.get("fb_page_id")
+    if default_id:
+        for p in pages:
+            if p.get("id") == default_id:
+                return p
+    return pages[0]
+
+
+def sync_fb_default_fields(pages, default_id=None):
+    cleaned = [dict(p) for p in (pages or []) if p and p.get("id") and p.get("access_token")]
+    if not cleaned:
+        return {
+            "fb_pages": [],
+            "fb_page_id": None,
+            "fb_page_name": None,
+            "fb_page_token": None,
+            "fb_page": None,
+        }
+    active = next((p for p in cleaned if default_id and p.get("id") == default_id), cleaned[0])
+    return {
+        "fb_pages": cleaned,
+        "fb_page_id": active["id"],
+        "fb_page_name": active.get("name") or "Facebook Page",
+        "fb_page_token": active["access_token"],
+        "fb_page": public_fb_page(active),
+    }
+
+
 def fetch_facebook_page(page_id, page_token):
     if not page_id or not page_token:
         return None
@@ -190,6 +382,50 @@ def fetch_facebook_page(page_id, page_token):
         }
     except Exception:
         return None
+
+
+def fetch_facebook_pages_list(user_token):
+    if not user_token:
+        return []
+    url = f"https://graph.facebook.com/{FB_API}/me/accounts"
+    full_fields = "id,name,category,access_token,followers_count,fan_count,link,picture.type(large)"
+    fallback_fields = "id,name,category,access_token,picture.type(large)"
+
+    def _fetch(fields):
+        pages = []
+        next_url = url
+        params = {"fields": fields, "limit": 100, "access_token": user_token}
+        for _ in range(5):
+            r = requests.get(next_url, params=params, timeout=20).json()
+            if "error" in r:
+                return None
+            for item in r.get("data") or []:
+                if not item.get("id") or not item.get("access_token"):
+                    continue
+                pages.append({
+                    "id": item["id"],
+                    "name": item.get("name") or "Facebook Page",
+                    "category": item.get("category"),
+                    "followers": item.get("followers_count"),
+                    "likes": item.get("fan_count"),
+                    "link": item.get("link") or f"https://facebook.com/{item['id']}",
+                    "avatar": (item.get("picture") or {}).get("data", {}).get("url"),
+                    "access_token": item["access_token"],
+                    "synced_at": now_utc(),
+                })
+            next_url = (r.get("paging") or {}).get("next")
+            params = None
+            if not next_url:
+                break
+        return pages
+
+    try:
+        res = _fetch(full_fields)
+        if res is None:
+            res = _fetch(fallback_fields) or []
+        return res
+    except Exception:
+        return []
 
 
 def tiktok_scopes_of(u):
@@ -317,12 +553,12 @@ def download_drive_video(u, file_id_or_url):
     file_id = extract_drive_file_id(file_id_or_url)
     if not file_id:
         raise ValueError("Enter a valid Google Drive file ID or share link.")
-    if not u.get("google_token"):
+    if not user_yt_channels(u):
         raise ValueError("Connect Google first to import videos from Google Drive.")
-    if DRIVE_SCOPE not in google_scopes_of(u):
+    creds = google_drive_creds(u)
+    if not creds:
         raise ValueError("Reconnect Google on the Accounts page to grant Google Drive read access.")
 
-    creds = google_creds(u)
     drive = build("drive", "v3", credentials=creds, cache_discovery=False)
     try:
         meta = drive.files().get(
@@ -431,20 +667,29 @@ def page_approved_required(f):
 
 
 def user_json(u):
-    scopes = google_scopes_of(u)
+    yt_entries = user_yt_channels(u)
+    yt_public = [public_yt_channel(c) for c in yt_entries]
+    active_yt = get_yt_channel_entry(u)
+    fb_entries = user_fb_pages(u)
+    fb_public = [public_fb_page(p) for p in fb_entries]
+    active_fb = get_fb_page_entry(u)
     return {
         "id": str(u["_id"]),
         "username": u["username"],
         "status": u.get("status", "pending"),
         "created_at": u.get("created_at"),
         "last_login_at": u.get("last_login_at"),
-        "youtube": bool(u.get("google_token")),
-        "drive": bool(u.get("google_token")) and (DRIVE_SCOPE in scopes),
-        "yt_read": bool(u.get("google_token")) and (YT_READ_SCOPE in scopes),
-        "yt_channel": u.get("yt_channel"),
-        "facebook": bool(u.get("fb_page_token")),
-        "fb_page_name": u.get("fb_page_name"),
-        "fb_page": u.get("fb_page"),
+        "youtube": bool(yt_entries),
+        "drive": any(c.get("drive") for c in yt_entries),
+        "yt_read": any(c.get("yt_read") for c in yt_entries),
+        "yt_channel": public_yt_channel(active_yt) if active_yt else None,
+        "yt_default_channel_id": active_yt["id"] if active_yt else None,
+        "yt_channels": yt_public,
+        "facebook": bool(fb_entries),
+        "fb_page_id": active_fb["id"] if active_fb else None,
+        "fb_page_name": active_fb.get("name") if active_fb else None,
+        "fb_page": public_fb_page(active_fb) if active_fb else None,
+        "fb_pages": fb_public,
         "tiktok": bool(u.get("tiktok_token")),
         "tiktok_profile": u.get("tiktok_profile"),
     }
@@ -463,6 +708,10 @@ def post_json(p, owner_username=None):
         "source": p.get("source", "upload"),
         "original_name": p.get("original_name") or p.get("filename", ""),
         "tiktok_privacy": p.get("tiktok_privacy", "PUBLIC_TO_EVERYONE"),
+        "yt_channel_id": p.get("yt_channel_id"),
+        "yt_channel_title": p.get("yt_channel_title"),
+        "fb_page_id": p.get("fb_page_id"),
+        "fb_page_name": p.get("fb_page_name"),
     }
     if owner_username is not None:
         out["owner_username"] = owner_username
@@ -480,19 +729,47 @@ def api_me():
 def api_refresh_accounts():
     u = me()
     updates = {}
-    if u.get("google_token") and YT_READ_SCOPE in google_scopes_of(u):
-        try:
-            ch = fetch_youtube_channel(google_creds(u))
-            if ch:
-                updates["yt_channel"] = ch
-        except Exception:
-            pass
-    if u.get("fb_page_id") and u.get("fb_page_token"):
-        pg = fetch_facebook_page(u["fb_page_id"], u["fb_page_token"])
-        if pg:
-            updates["fb_page"] = pg
-            if pg.get("name"):
-                updates["fb_page_name"] = pg["name"]
+
+    yt_entries = user_yt_channels(u)
+    if yt_entries:
+        refreshed_yt = []
+        changed_yt = False
+        for entry in yt_entries:
+            updated_entry = dict(entry)
+            if YT_READ_SCOPE in scopes_from_token_json(entry.get("google_token")):
+                try:
+                    creds = google_creds(u, channel_id=entry["id"], strict=True)
+                    ch = fetch_youtube_channel(creds) if creds else None
+                    if ch:
+                        old_id = entry["id"]
+                        updated_entry.update(ch)
+                        if old_id == u.get("yt_default_channel_id") and ch.get("id"):
+                            u["yt_default_channel_id"] = ch["id"]
+                        changed_yt = True
+                except Exception:
+                    pass
+            refreshed_yt.append(updated_entry)
+        if changed_yt or not u.get("yt_channels"):
+            updates.update(sync_yt_default_fields(refreshed_yt, default_id=u.get("yt_default_channel_id")))
+
+    fb_entries = user_fb_pages(u)
+    if u.get("fb_user_token"):
+        fresh_pages = fetch_facebook_pages_list(u["fb_user_token"])
+        if fresh_pages:
+            updates.update(sync_fb_default_fields(fresh_pages, default_id=u.get("fb_page_id")))
+    elif fb_entries:
+        refreshed_fb = []
+        changed_fb = False
+        for pg in fb_entries:
+            updated_pg = dict(pg)
+            info = fetch_facebook_page(pg["id"], pg["access_token"])
+            if info:
+                updated_pg.update(info)
+                changed_fb = True
+            refreshed_fb.append(updated_pg)
+        if changed_fb or not u.get("fb_pages"):
+            updates.update(sync_fb_default_fields(refreshed_fb, default_id=u.get("fb_page_id")))
+
     if u.get("tiktok_token"):
         tt = fetch_tiktok_profile(u)
         if tt:
@@ -500,6 +777,50 @@ def api_refresh_accounts():
     if updates:
         users.update_one({"_id": u["_id"]}, {"$set": updates})
         u.update(updates)
+    return jsonify(user_json(u))
+
+
+@app.post("/api/accounts/youtube/select")
+@approved_required
+def api_select_youtube_channel():
+    u = me()
+    d = request.get_json(silent=True) or {}
+    cid = str(d.get("channel_id") or "").strip()
+    chs = user_yt_channels(u)
+    if not cid or not any(c.get("id") == cid for c in chs):
+        return err("YouTube channel not found.", 404)
+    synced = sync_yt_default_fields(chs, default_id=cid)
+    users.update_one({"_id": u["_id"]}, {"$set": synced})
+    u.update(synced)
+    return jsonify(user_json(u))
+
+
+@app.delete("/api/accounts/youtube/<channel_id>")
+@approved_required
+def api_remove_youtube_channel(channel_id):
+    u = me()
+    chs = user_yt_channels(u)
+    remaining = [c for c in chs if c.get("id") != channel_id]
+    if len(remaining) == len(chs):
+        return err("YouTube channel not found.", 404)
+    synced = sync_yt_default_fields(remaining, default_id=u.get("yt_default_channel_id"))
+    users.update_one({"_id": u["_id"]}, {"$set": synced})
+    u.update(synced)
+    return jsonify(user_json(u))
+
+
+@app.post("/api/accounts/facebook/select")
+@approved_required
+def api_select_facebook_page():
+    u = me()
+    d = request.get_json(silent=True) or {}
+    pid = str(d.get("page_id") or "").strip()
+    pages = user_fb_pages(u)
+    if not pid or not any(p.get("id") == pid for p in pages):
+        return err("Facebook Page not found.", 404)
+    synced = sync_fb_default_fields(pages, default_id=pid)
+    users.update_one({"_id": u["_id"]}, {"$set": synced})
+    u.update(synced)
     return jsonify(user_json(u))
 
 
@@ -537,10 +858,14 @@ def api_register():
             "last_login_at": now,
             "google_token": None,
             "yt_channel": None,
+            "yt_channels": [],
+            "yt_default_channel_id": None,
             "fb_page_id": None,
             "fb_page_name": None,
             "fb_page_token": None,
             "fb_page": None,
+            "fb_pages": [],
+            "fb_user_token": None,
             "tiktok_token": None,
             "tiktok_profile": None,
         })
@@ -578,6 +903,8 @@ def api_new_post():
     tiktok_privacy = request.form.get("tiktok_privacy", "PUBLIC_TO_EVERYONE").strip()
     if tiktok_privacy not in TIKTOK_PRIVACY_OPTIONS:
         tiktok_privacy = "PUBLIC_TO_EVERYONE"
+    req_yt_id = (request.form.get("yt_channel_id") or "").strip()
+    req_fb_id = (request.form.get("fb_page_id") or "").strip()
 
     try:
         when = parse_publish_utc(request.form.get("publish_at_utc"))
@@ -586,10 +913,23 @@ def api_new_post():
 
     if not title or not plats:
         return err("Add a title and pick at least one platform.")
-    if "youtube" in plats and not u.get("google_token"):
-        return err("Connect YouTube first.")
-    if "facebook" in plats and not u.get("fb_page_token"):
-        return err("Connect Facebook first.")
+
+    yt_target = None
+    if "youtube" in plats:
+        if not user_yt_channels(u):
+            return err("Connect YouTube first.")
+        yt_target = get_yt_channel_entry(u, channel_id=req_yt_id or None, strict=bool(req_yt_id))
+        if not yt_target:
+            return err("Selected YouTube channel is not connected.")
+
+    fb_target = None
+    if "facebook" in plats:
+        if not user_fb_pages(u):
+            return err("Connect Facebook first.")
+        fb_target = get_fb_page_entry(u, page_id=req_fb_id or None, strict=bool(req_fb_id))
+        if not fb_target:
+            return err("Selected Facebook Page is not connected.")
+
     if "tiktok" in plats and not u.get("tiktok_token"):
         return err("Connect TikTok first.")
 
@@ -621,6 +961,10 @@ def api_new_post():
         "description": description,
         "platforms": plats,
         "tiktok_privacy": tiktok_privacy,
+        "yt_channel_id": yt_target["id"] if yt_target else None,
+        "yt_channel_title": yt_target.get("title") if yt_target else None,
+        "fb_page_id": fb_target["id"] if fb_target else None,
+        "fb_page_name": fb_target.get("name") if fb_target else None,
         "publish_at": when,
         "status": "scheduled",
         "results": {},
@@ -656,6 +1000,8 @@ def api_update_post(pid):
         new_file = request.files.get("video")
         drive_ref = (request.form.get("drive_file_id") or request.form.get("drive_url") or "").strip()
         tt_priv_raw = request.form.get("tiktok_privacy")
+        req_yt_id = (request.form.get("yt_channel_id") if "yt_channel_id" in request.form else p.get("yt_channel_id") or "").strip()
+        req_fb_id = (request.form.get("fb_page_id") if "fb_page_id" in request.form else p.get("fb_page_id") or "").strip()
     else:
         d = request.get_json(silent=True) or {}
         title = str(d.get("title", p["title"])).strip()
@@ -665,16 +1011,31 @@ def api_update_post(pid):
         new_file = None
         drive_ref = str(d.get("drive_file_id") or d.get("drive_url") or "").strip()
         tt_priv_raw = d.get("tiktok_privacy")
+        req_yt_id = str(d.get("yt_channel_id") if "yt_channel_id" in d else (p.get("yt_channel_id") or "")).strip()
+        req_fb_id = str(d.get("fb_page_id") if "fb_page_id" in d else (p.get("fb_page_id") or "")).strip()
 
     plats = [x for x in (plats_raw or []) if x in VALID_PLATFORMS]
     if not title:
         return err("Add a title.")
     if not plats:
         return err("Pick at least one platform.")
-    if "youtube" in plats and not u.get("google_token"):
-        return err("Connect YouTube first.")
-    if "facebook" in plats and not u.get("fb_page_token"):
-        return err("Connect Facebook first.")
+
+    yt_target = None
+    if "youtube" in plats:
+        if not user_yt_channels(u):
+            return err("Connect YouTube first.")
+        yt_target = get_yt_channel_entry(u, channel_id=req_yt_id or None, strict=bool(req_yt_id))
+        if not yt_target:
+            return err("Selected YouTube channel is not connected.")
+
+    fb_target = None
+    if "facebook" in plats:
+        if not user_fb_pages(u):
+            return err("Connect Facebook first.")
+        fb_target = get_fb_page_entry(u, page_id=req_fb_id or None, strict=bool(req_fb_id))
+        if not fb_target:
+            return err("Selected Facebook Page is not connected.")
+
     if "tiktok" in plats and not u.get("tiktok_token"):
         return err("Connect TikTok first.")
 
@@ -690,6 +1051,10 @@ def api_update_post(pid):
         "description": description,
         "platforms": plats,
         "publish_at": when,
+        "yt_channel_id": yt_target["id"] if yt_target else None,
+        "yt_channel_title": yt_target.get("title") if yt_target else None,
+        "fb_page_id": fb_target["id"] if fb_target else None,
+        "fb_page_name": fb_target.get("name") if fb_target else None,
     }
     if tt_priv_raw and str(tt_priv_raw).strip() in TIKTOK_PRIVACY_OPTIONS:
         updates["tiktok_privacy"] = str(tt_priv_raw).strip()
@@ -868,10 +1233,14 @@ def api_admin_create_user():
             "last_login_at": None,
             "google_token": None,
             "yt_channel": None,
+            "yt_channels": [],
+            "yt_default_channel_id": None,
             "fb_page_id": None,
             "fb_page_name": None,
             "fb_page_token": None,
             "fb_page": None,
+            "fb_pages": [],
+            "fb_user_token": None,
             "tiktok_token": None,
             "tiktok_profile": None,
         })
@@ -956,8 +1325,8 @@ def api_admin_disconnect_user_platform(uid, platform):
     except InvalidId:
         return err("User not found.", 404)
     fields = {
-        "youtube": {"google_token": None, "yt_channel": None},
-        "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None},
+        "youtube": {"google_token": None, "yt_channel": None, "yt_channels": [], "yt_default_channel_id": None},
+        "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None, "fb_pages": [], "fb_user_token": None},
         "tiktok": {"tiktok_token": None, "tiktok_profile": None},
     }
     if platform not in fields:
@@ -1013,9 +1382,10 @@ def api_admin_retry_post(pid):
 @approved_required
 def api_drive_files():
     u = me()
-    if not u.get("google_token"):
+    if not user_yt_channels(u):
         return err("Connect Google first.", 403)
-    if DRIVE_SCOPE not in google_scopes_of(u):
+    creds = google_drive_creds(u)
+    if not creds:
         return err("Reconnect Google to enable Google Drive access.", 403)
 
     q_search = (request.args.get("q") or "").strip().replace("\\", "\\\\").replace("'", "\\'")
@@ -1025,7 +1395,6 @@ def api_drive_files():
         q_parts.append(f"name contains '{q_search}'")
 
     try:
-        creds = google_creds(u)
         drive = build("drive", "v3", credentials=creds, cache_discovery=False)
         resp = drive.files().list(
             q=" and ".join(q_parts),
@@ -1072,7 +1441,7 @@ def connect_google():
     url, state = flow.authorization_url(
         access_type="offline",
         include_granted_scopes="true",
-        prompt="consent",
+        prompt="select_account consent",
     )
     session["g_state"], session["g_cv"] = state, flow.code_verifier
     return redirect(url)
@@ -1087,16 +1456,49 @@ def google_callback():
     flow.code_verifier = session.get("g_cv")
     flow.fetch_token(authorization_response=BASE + request.full_path)
     creds = flow.credentials
-    ch = fetch_youtube_channel(creds)
-    users.update_one(
-        {"_id": ObjectId(session["uid"])},
-        {"$set": {"google_token": creds.to_json(), "yt_channel": ch}},
-    )
-    return redirect("/accounts?connected=YouTube+%26+Google+Drive")
+    tok_json = creds.to_json()
+    sc = scopes_from_token_json(tok_json)
+    ch = fetch_youtube_channel(creds) or {
+        "id": "yt_" + uuid.uuid4().hex[:8],
+        "title": "YouTube Channel",
+        "handle": "",
+        "synced_at": now_utc(),
+    }
+    entry = dict(ch)
+    entry["id"] = entry.get("id") or ("yt_" + uuid.uuid4().hex[:8])
+    entry["google_token"] = tok_json
+    entry["drive"] = DRIVE_SCOPE in sc
+    entry["yt_read"] = YT_READ_SCOPE in sc
+
+    uid = ObjectId(session["uid"])
+    u = users.find_one({"_id": uid}) or {}
+    existing = user_yt_channels(u)
+    replaced = False
+    for idx, item in enumerate(existing):
+        if item.get("id") == entry["id"]:
+            existing[idx] = entry
+            replaced = True
+            break
+    if not replaced:
+        if len(existing) == 1 and existing[0].get("id") == "primary" and not str(entry["id"]).startswith("yt_"):
+            existing[0] = entry
+        else:
+            existing.append(entry)
+
+    default_id = u.get("yt_default_channel_id")
+    if not default_id or not any(c.get("id") == default_id for c in existing):
+        default_id = entry["id"]
+    synced = sync_yt_default_fields(existing, default_id=default_id)
+    users.update_one({"_id": uid}, {"$set": synced})
+    label = entry.get("title") or "YouTube & Google Drive"
+    return redirect(f"/accounts?connected={requests.utils.quote(label)}")
 
 
 def upload_youtube(u, p):
-    creds = google_creds(u)
+    cid = p.get("yt_channel_id")
+    creds = google_creds(u, channel_id=cid, strict=bool(cid))
+    if not creds:
+        raise RuntimeError("Selected YouTube channel is no longer connected.")
     yt = build("youtube", "v3", credentials=creds, cache_discovery=False)
     body = {"snippet": {"title": p["title"][:100], "description": p.get("description", "")},
             "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}}
@@ -1116,6 +1518,7 @@ def connect_facebook():
     q = requests.Request("GET", f"https://www.facebook.com/{FB_API}/dialog/oauth", params={
         "client_id": E("FB_APP_ID"), "redirect_uri": BASE + "/facebook/callback",
         "state": session["fb_state"],
+        "auth_type": "rerequest",
         "scope": "pages_show_list,pages_read_engagement,pages_manage_posts,publish_video"}).prepare()
     return redirect(q.url)
 
@@ -1132,34 +1535,28 @@ def facebook_callback():
     r = requests.get(g_url + "/oauth/access_token", params={  # long-lived => non-expiring page token
         "grant_type": "fb_exchange_token", "client_id": E("FB_APP_ID"),
         "client_secret": E("FB_APP_SECRET"), "fb_exchange_token": r.get("access_token", "")}).json()
-    pages = requests.get(g_url + "/me/accounts",
-                         params={"access_token": r.get("access_token", "")}).json().get("data", [])
+    user_token = r.get("access_token", "")
+    pages = fetch_facebook_pages_list(user_token)
     if not pages:
         return redirect("/accounts?error=No+Facebook+Page+found.+You+must+be+an+admin+of+a+Page")
-    pg = pages[0]
-    fb_info = fetch_facebook_page(pg["id"], pg["access_token"]) or {
-        "id": pg["id"],
-        "name": pg["name"],
-        "category": pg.get("category"),
-        "link": f"https://facebook.com/{pg['id']}",
-        "synced_at": now_utc(),
-    }
-    users.update_one(
-        {"_id": ObjectId(session["uid"])},
-        {"$set": {
-            "fb_page_id": pg["id"],
-            "fb_page_name": pg["name"],
-            "fb_page_token": pg["access_token"],
-            "fb_page": fb_info,
-        }},
-    )
-    return redirect("/accounts?connected=Facebook")
+
+    uid = ObjectId(session["uid"])
+    u = users.find_one({"_id": uid}) or {}
+    synced = sync_fb_default_fields(pages, default_id=u.get("fb_page_id"))
+    synced["fb_user_token"] = user_token
+    users.update_one({"_id": uid}, {"$set": synced})
+    msg = f"Facebook ({len(pages)} Pages)" if len(pages) > 1 else (synced["fb_page_name"] or "Facebook")
+    return redirect(f"/accounts?connected={requests.utils.quote(msg)}")
 
 
 def upload_facebook(u, p):
+    pid = p.get("fb_page_id")
+    pg = get_fb_page_entry(u, page_id=pid, strict=bool(pid))
+    if not pg or not pg.get("access_token"):
+        raise RuntimeError("Selected Facebook Page is no longer connected.")
     with open(os.path.join(UPLOADS, p["filename"]), "rb") as fh:
-        r = requests.post(f"https://graph-video.facebook.com/{FB_API}/{u['fb_page_id']}/videos",
-                          data={"access_token": u["fb_page_token"], "title": p["title"],
+        r = requests.post(f"https://graph-video.facebook.com/{FB_API}/{pg['id']}/videos",
+                          data={"access_token": pg["access_token"], "title": p["title"],
                                 "description": p.get("description", "")},
                           files={"source": fh}, timeout=3600).json()
     if "id" not in r:
@@ -1384,8 +1781,8 @@ def upload_tiktok(u, p):
 @approved_required
 def disconnect(platform):
     fields = {
-        "youtube": {"google_token": None, "yt_channel": None},
-        "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None},
+        "youtube": {"google_token": None, "yt_channel": None, "yt_channels": [], "yt_default_channel_id": None},
+        "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None, "fb_pages": [], "fb_user_token": None},
         "tiktok": {"tiktok_token": None, "tiktok_profile": None},
     }
     if platform not in fields:

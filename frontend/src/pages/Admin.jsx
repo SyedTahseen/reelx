@@ -277,8 +277,10 @@ function UserRow({ u, onRefresh, onResetPassword }) {
   };
 
   const counts = u.post_counts || { total: 0, scheduled: 0, done: 0, failed: 0 };
-  const ytTitle = u.yt_channel?.title || "YouTube connected";
-  const fbTitle = u.fb_page?.name || u.fb_page_name || "Facebook Page connected";
+  const ytExtra = Math.max(0, (u.yt_channels?.length || 0) - 1);
+  const fbExtra = Math.max(0, (u.fb_pages?.length || 0) - 1);
+  const ytTitle = (u.yt_channel?.title || "YouTube connected") + (ytExtra ? ` (+${ytExtra})` : "");
+  const fbTitle = (u.fb_page?.name || u.fb_page_name || "Facebook Page connected") + (fbExtra ? ` (+${fbExtra})` : "");
   const ttTitle = u.tiktok_profile?.username || u.tiktok_profile?.display_name || "TikTok connected";
 
   return (
@@ -649,7 +651,9 @@ export default function Admin() {
       (u) =>
         u.username.toLowerCase().includes(q) ||
         (u.yt_channel?.title || "").toLowerCase().includes(q) ||
+        (u.yt_channels || []).some((c) => (c.title || "").toLowerCase().includes(q)) ||
         (u.fb_page?.name || u.fb_page_name || "").toLowerCase().includes(q) ||
+        (u.fb_pages || []).some((p) => (p.name || "").toLowerCase().includes(q)) ||
         (u.tiktok_profile?.username || u.tiktok_profile?.display_name || "").toLowerCase().includes(q)
     );
   }, [usersList, userFilter, query]);

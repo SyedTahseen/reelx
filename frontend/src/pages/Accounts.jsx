@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertCircle, ArrowUpRight, CheckCircle2, HardDrive, Loader2, RefreshCw } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Check, CheckCircle2, HardDrive, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
 import { Badge, FB, fmt, PageHead, TT, YT } from "../ui.jsx";
@@ -57,6 +57,8 @@ export default function Accounts() {
     }
   };
 
+  const [busyAction, setBusyAction] = useState(null);
+
   const handleDisconnect = async (platform, displayName) => {
     const ok = await confirm({
       title: `Disconnect ${displayName}?`,
@@ -77,8 +79,55 @@ export default function Accounts() {
     }
   };
 
+  const handleSelectYoutube = async (ch) => {
+    setBusyAction(`yt:sel:${ch.id}`);
+    try {
+      setUser(await api.selectYoutubeChannel(ch.id));
+      toast(`Default YouTube channel set to "${ch.title}".`);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRemoveYoutube = async (ch) => {
+    const ok = await confirm({
+      title: `Remove "${ch.title}"?`,
+      message: "Videos scheduled specifically for this channel won't publish unless you reconnect it.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusyAction(`yt:rm:${ch.id}`);
+    try {
+      setUser(await api.removeYoutubeChannel(ch.id));
+      toast(`Removed "${ch.title}".`, "info");
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSelectFacebook = async (pg) => {
+    setBusyAction(`fb:sel:${pg.id}`);
+    try {
+      setUser(await api.selectFacebookPage(pg.id));
+      toast(`Default Facebook Page set to "${pg.name}".`);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const yt = user.yt_channel;
+  const ytChannels = user.yt_channels?.length ? user.yt_channels : yt ? [yt] : [];
+  const defaultYtId = user.yt_default_channel_id || ytChannels[0]?.id;
   const fb = user.fb_page;
+  const fbPages = user.fb_pages?.length ? user.fb_pages : fb ? [fb] : [];
+  const defaultFbId = user.fb_page_id || fbPages[0]?.id;
   const tt = user.tiktok_profile;
   const connectedCount = (user.youtube ? 1 : 0) + (user.facebook ? 1 : 0) + (user.tiktok ? 1 : 0);
   const scheduledCount = posts.filter((p) => p.status === "scheduled" || p.status === "posting").length;
@@ -187,11 +236,16 @@ export default function Accounts() {
               )}
 
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <h2 className="truncate text-base font-medium text-ink">
                     {user.youtube && yt?.title ? yt.title : "YouTube"}
                   </h2>
                   <Badge s={user.youtube ? "connected" : "disconnected"} />
+                  {ytChannels.length > 1 && (
+                    <span className="rounded-full border border-line bg-bg px-2 py-0.5 font-mono text-[11px] text-mute">
+                      {ytChannels.length} channels
+                    </span>
+                  )}
                 </div>
 
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mute">
@@ -220,19 +274,24 @@ export default function Accounts() {
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {user.youtube ? (
                 <>
-                  {(!user.drive || !user.yt_read) && (
+                  {(!user.drive || !user.yt_read) ? (
                     <a href="/connect/google" className="btn btn-sm">
                       Reconnect for Drive &amp; stats
+                    </a>
+                  ) : (
+                    <a href="/connect/google" className="btn-secondary btn-sm">
+                      <Plus size={13} />
+                      Add channel
                     </a>
                   )}
                   <button
                     type="button"
                     disabled={busyPlatform === "youtube"}
-                    onClick={() => handleDisconnect("youtube", "YouTube")}
+                    onClick={() => handleDisconnect("youtube", ytChannels.length > 1 ? "all YouTube channels" : "YouTube")}
                     className="btn-ghost btn-sm hover:border-bad/40 hover:text-bad"
                   >
                     {busyPlatform === "youtube" && <Loader2 size={13} className="animate-spin" />}
-                    Disconnect
+                    {ytChannels.length > 1 ? "Disconnect all" : "Disconnect"}
                   </button>
                 </>
               ) : (
@@ -272,6 +331,102 @@ export default function Accounts() {
               </div>
             </div>
           )}
+
+          {user.youtube && ytChannels.length > 1 && (
+            <div className="border-t border-line">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-bg/25 px-5 py-2.5 sm:px-6">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-subtle">
+                  Connected channels
+                </span>
+                <span className="text-[11px] text-subtle">
+                  Default is pre-selected; you can pick any channel per video.
+                </span>
+              </div>
+              <div className="divide-y divide-line">
+                {ytChannels.map((ch) => {
+                  const isDefault = ch.id === defaultYtId;
+                  const selecting = busyAction === `yt:sel:${ch.id}`;
+                  const removing = busyAction === `yt:rm:${ch.id}`;
+                  return (
+                    <div
+                      key={ch.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {ch.avatar ? (
+                          <img
+                            src={ch.avatar}
+                            alt={ch.title}
+                            referrerPolicy="no-referrer"
+                            className="h-8 w-8 shrink-0 rounded-full border border-line object-cover"
+                          />
+                        ) : (
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-bg">
+                            <YT s={13} />
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium text-ink">{ch.title}</span>
+                            {isDefault && (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-ok/30 bg-ok/10 px-2 py-0.5 text-[10px] font-medium text-ok">
+                                <Check size={10} /> Default
+                              </span>
+                            )}
+                          </div>
+                          <div className="truncate text-xs text-mute">
+                            {[
+                              ch.handle,
+                              ch.subscribers != null ? `${fmtNum(ch.subscribers)} subs` : null,
+                              ch.drive ? "Drive" : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || "Authorized channel"}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {!isDefault && (
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => handleSelectYoutube(ch)}
+                            className="btn-secondary btn-sm"
+                          >
+                            {selecting && <Loader2 size={12} className="animate-spin" />}
+                            Set default
+                          </button>
+                        )}
+                        {ch.url && (
+                          <a
+                            href={ch.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${ch.title}`}
+                            title="Open channel"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-subtle transition-colors hover:bg-elev hover:text-ink"
+                          >
+                            <ArrowUpRight size={14} />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyAction !== null}
+                          onClick={() => handleRemoveYoutube(ch)}
+                          aria-label={`Remove ${ch.title}`}
+                          title="Remove channel"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-subtle transition-colors hover:bg-elev hover:text-bad disabled:opacity-50"
+                        >
+                          {removing ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Facebook Page */}
@@ -292,11 +447,16 @@ export default function Accounts() {
               )}
 
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <h2 className="truncate text-base font-medium text-ink">
                     {user.facebook ? fb?.name || user.fb_page_name || "Facebook Page" : "Facebook Page"}
                   </h2>
                   <Badge s={user.facebook ? "connected" : "disconnected"} />
+                  {fbPages.length > 1 && (
+                    <span className="rounded-full border border-line bg-bg px-2 py-0.5 font-mono text-[11px] text-mute">
+                      {fbPages.length} Pages
+                    </span>
+                  )}
                 </div>
 
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mute">
@@ -316,7 +476,7 @@ export default function Accounts() {
                       {!fb && <span>Page authorized for uploads</span>}
                     </>
                   ) : (
-                    <span>Publish scheduled videos to a Facebook Page you administer.</span>
+                    <span>Publish scheduled videos to any Facebook Page you administer.</span>
                   )}
                 </div>
               </div>
@@ -324,15 +484,20 @@ export default function Accounts() {
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {user.facebook ? (
-                <button
-                  type="button"
-                  disabled={busyPlatform === "facebook"}
-                  onClick={() => handleDisconnect("facebook", "Facebook Page")}
-                  className="btn-ghost btn-sm hover:border-bad/40 hover:text-bad"
-                >
-                  {busyPlatform === "facebook" && <Loader2 size={13} className="animate-spin" />}
-                  Disconnect
-                </button>
+                <>
+                  <a href="/connect/facebook" className="btn-secondary btn-sm">
+                    Manage Pages
+                  </a>
+                  <button
+                    type="button"
+                    disabled={busyPlatform === "facebook"}
+                    onClick={() => handleDisconnect("facebook", fbPages.length > 1 ? "all Facebook Pages" : "Facebook Page")}
+                    className="btn-ghost btn-sm hover:border-bad/40 hover:text-bad"
+                  >
+                    {busyPlatform === "facebook" && <Loader2 size={13} className="animate-spin" />}
+                    Disconnect
+                  </button>
+                </>
               ) : (
                 <a href="/connect/facebook" className="btn btn-sm w-full sm:w-auto">
                   Connect Facebook
@@ -358,6 +523,90 @@ export default function Accounts() {
               <div className="col-span-2 px-5 py-3.5 sm:col-span-1">
                 <div className="text-[11px] text-mute">Page ID</div>
                 <div className="mt-1 truncate font-mono text-xs text-ink/85">{fb?.id || "—"}</div>
+              </div>
+            </div>
+          )}
+
+          {user.facebook && fbPages.length > 1 && (
+            <div className="border-t border-line">
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-bg/25 px-5 py-2.5 sm:px-6">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-subtle">
+                  Connected Pages
+                </span>
+                <span className="text-[11px] text-subtle">
+                  Default is pre-selected; you can pick any Page per video.
+                </span>
+              </div>
+              <div className="divide-y divide-line">
+                {fbPages.map((pg) => {
+                  const isDefault = pg.id === defaultFbId;
+                  const selecting = busyAction === `fb:sel:${pg.id}`;
+                  return (
+                    <div
+                      key={pg.id}
+                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 sm:px-6"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        {pg.avatar ? (
+                          <img
+                            src={pg.avatar}
+                            alt={pg.name}
+                            referrerPolicy="no-referrer"
+                            className="h-8 w-8 shrink-0 rounded-full border border-line object-cover"
+                          />
+                        ) : (
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-bg">
+                            <FB s={15} />
+                          </span>
+                        )}
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium text-ink">{pg.name}</span>
+                            {isDefault && (
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-ok/30 bg-ok/10 px-2 py-0.5 text-[10px] font-medium text-ok">
+                                <Check size={10} /> Default
+                              </span>
+                            )}
+                          </div>
+                          <div className="truncate text-xs text-mute">
+                            {[
+                              pg.category,
+                              pg.followers != null ? `${fmtNum(pg.followers)} followers` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ") || `Page ID ${pg.id}`}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {!isDefault && (
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => handleSelectFacebook(pg)}
+                            className="btn-secondary btn-sm"
+                          >
+                            {selecting && <Loader2 size={12} className="animate-spin" />}
+                            Set default
+                          </button>
+                        )}
+                        {pg.link && (
+                          <a
+                            href={pg.link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open ${pg.name}`}
+                            title="Open Page"
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-subtle transition-colors hover:bg-elev hover:text-ink"
+                          >
+                            <ArrowUpRight size={14} />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}

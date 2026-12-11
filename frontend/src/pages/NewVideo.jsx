@@ -86,10 +86,27 @@ export default function NewVideo() {
     facebook: Boolean(!user.youtube && user.facebook),
     tiktok: Boolean(!user.youtube && !user.facebook && user.tiktok),
   });
+  const ytChannels = useMemo(
+    () => (user.yt_channels?.length ? user.yt_channels : user.yt_channel ? [user.yt_channel] : []),
+    [user.yt_channels, user.yt_channel]
+  );
+  const fbPages = useMemo(
+    () => (user.fb_pages?.length ? user.fb_pages : user.fb_page ? [user.fb_page] : []),
+    [user.fb_pages, user.fb_page]
+  );
+  const [ytChannelId, setYtChannelId] = useState(
+    () => user.yt_default_channel_id || user.yt_channels?.[0]?.id || user.yt_channel?.id || ""
+  );
+  const [fbPageId, setFbPageId] = useState(
+    () => user.fb_page_id || user.fb_pages?.[0]?.id || user.fb_page?.id || ""
+  );
   const [tiktokPrivacy, setTiktokPrivacy] = useState("PUBLIC_TO_EVERYONE");
   const [pct, setPct] = useState(null);
   const [importingDrive, setImportingDrive] = useState(false);
   const [err, setErr] = useState("");
+
+  const selectedYt = ytChannels.find((c) => c.id === ytChannelId) || ytChannels[0] || null;
+  const selectedFb = fbPages.find((p) => p.id === fbPageId) || fbPages[0] || null;
 
   useEffect(() => {
     if (!file) {
@@ -165,6 +182,12 @@ export default function NewVideo() {
     fd.append("title", f.title.trim());
     fd.append("description", f.description);
     platforms.forEach((p) => fd.append("platforms", p));
+    if (platforms.includes("youtube") && selectedYt?.id) {
+      fd.append("yt_channel_id", selectedYt.id);
+    }
+    if (platforms.includes("facebook") && selectedFb?.id) {
+      fd.append("fb_page_id", selectedFb.id);
+    }
     if (platforms.includes("tiktok")) {
       fd.append("tiktok_privacy", tiktokPrivacy);
     }
@@ -266,15 +289,21 @@ export default function NewVideo() {
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3.5 text-xs">
             <span className="text-mute">Destinations</span>
             {selectedPlatforms.length > 0 ? (
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center justify-end gap-2.5">
                 {selectedPlatforms.includes("youtube") && (
-                  <span className="inline-flex items-center gap-1.5 text-ink">
-                    <YT s={12} /> YouTube
+                  <span className="inline-flex max-w-[160px] items-center gap-1.5 text-ink">
+                    <YT s={12} />
+                    <span className="truncate">
+                      {ytChannels.length > 1 ? selectedYt?.title || "YouTube" : "YouTube"}
+                    </span>
                   </span>
                 )}
                 {selectedPlatforms.includes("facebook") && (
-                  <span className="inline-flex items-center gap-1.5 text-ink">
-                    <FB s={13} /> Facebook
+                  <span className="inline-flex max-w-[160px] items-center gap-1.5 text-ink">
+                    <FB s={13} />
+                    <span className="truncate">
+                      {fbPages.length > 1 ? selectedFb?.name || "Facebook" : "Facebook"}
+                    </span>
                   </span>
                 )}
                 {selectedPlatforms.includes("tiktok") && (
@@ -473,7 +502,7 @@ export default function NewVideo() {
                 <PlatformToggle
                   k="youtube"
                   label="YouTube"
-                  sub={user.youtube ? user.yt_channel?.title || "Connected" : "Not connected"}
+                  sub={user.youtube ? selectedYt?.title || user.yt_channel?.title || "Connected" : "Not connected"}
                   icon={<YT s={15} />}
                   on={user.youtube}
                   selected={pl.youtube}
@@ -483,7 +512,7 @@ export default function NewVideo() {
                 <PlatformToggle
                   k="facebook"
                   label="Facebook Page"
-                  sub={user.facebook ? user.fb_page_name || "Connected" : "Not connected"}
+                  sub={user.facebook ? selectedFb?.name || user.fb_page_name || "Connected" : "Not connected"}
                   icon={<FB s={16} />}
                   on={user.facebook}
                   selected={pl.facebook}
@@ -505,6 +534,50 @@ export default function NewVideo() {
                   busy={busy}
                 />
               </div>
+
+              {pl.youtube && ytChannels.length > 1 && (
+                <div className="mt-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">
+                  <label className="lbl mb-1" htmlFor="yt-channel">
+                    YouTube channel
+                  </label>
+                  <select
+                    id="yt-channel"
+                    className="inp py-1.5 text-xs"
+                    value={selectedYt?.id || ""}
+                    disabled={busy}
+                    onChange={(e) => setYtChannelId(e.target.value)}
+                  >
+                    {ytChannels.map((ch) => (
+                      <option key={ch.id} value={ch.id}>
+                        {ch.title}
+                        {ch.handle ? ` (${ch.handle})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {pl.facebook && fbPages.length > 1 && (
+                <div className="mt-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">
+                  <label className="lbl mb-1" htmlFor="fb-page">
+                    Facebook Page
+                  </label>
+                  <select
+                    id="fb-page"
+                    className="inp py-1.5 text-xs"
+                    value={selectedFb?.id || ""}
+                    disabled={busy}
+                    onChange={(e) => setFbPageId(e.target.value)}
+                  >
+                    {fbPages.map((pg) => (
+                      <option key={pg.id} value={pg.id}>
+                        {pg.name}
+                        {pg.category ? ` — ${pg.category}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {pl.tiktok && (
                 <div className="mt-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">

@@ -15,7 +15,7 @@ function fmtCompact(n) {
 }
 
 function QueueRow({ p, reload, onEdit }) {
-  const { toast, confirm } = useApp();
+  const { user, toast, confirm } = useApp();
   const [busy, setBusy] = useState(null);
 
   const handleRetry = async () => {
@@ -82,6 +82,24 @@ function QueueRow({ p, reload, onEdit }) {
               </>
             )}
           </div>
+
+          {((p.platforms.includes("youtube") && p.yt_channel_title && (user.yt_channels?.length || 0) > 1) ||
+            (p.platforms.includes("facebook") && p.fb_page_name && (user.fb_pages?.length || 0) > 1)) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-subtle">
+              {p.platforms.includes("youtube") && p.yt_channel_title && (user.yt_channels?.length || 0) > 1 && (
+                <span className="inline-flex max-w-[190px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute">
+                  <YT s={10} />
+                  <span className="truncate">{p.yt_channel_title}</span>
+                </span>
+              )}
+              {p.platforms.includes("facebook") && p.fb_page_name && (user.fb_pages?.length || 0) > 1 && (
+                <span className="inline-flex max-w-[190px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute">
+                  <FB s={11} />
+                  <span className="truncate">{p.fb_page_name}</span>
+                </span>
+              )}
+            </div>
+          )}
 
           {resultEntries.some(([, v]) => v.ok && v.link) && (
             <div className="mt-2 flex flex-wrap items-center gap-3">
@@ -422,8 +440,15 @@ export default function Dashboard() {
                   </span>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-ink">
-                    {user.youtube ? yt?.title || "YouTube" : "YouTube"}
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium text-ink">
+                      {user.youtube ? yt?.title || "YouTube" : "YouTube"}
+                    </span>
+                    {(user.yt_channels?.length || 0) > 1 && (
+                      <span className="shrink-0 rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-[10px] text-mute">
+                        +{user.yt_channels.length - 1}
+                      </span>
+                    )}
                   </div>
                   <div className="truncate text-xs text-mute">
                     {user.youtube
@@ -461,8 +486,15 @@ export default function Dashboard() {
                   </span>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-medium text-ink">
-                    {user.facebook ? fb?.name || user.fb_page_name || "Facebook Page" : "Facebook Page"}
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-medium text-ink">
+                      {user.facebook ? fb?.name || user.fb_page_name || "Facebook Page" : "Facebook Page"}
+                    </span>
+                    {(user.fb_pages?.length || 0) > 1 && (
+                      <span className="shrink-0 rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-[10px] text-mute">
+                        +{user.fb_pages.length - 1}
+                      </span>
+                    )}
                   </div>
                   <div className="truncate text-xs text-mute">
                     {user.facebook

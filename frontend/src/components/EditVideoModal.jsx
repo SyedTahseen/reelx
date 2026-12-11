@@ -28,7 +28,18 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
     facebook: (post.platforms || []).includes("facebook"),
     tiktok: (post.platforms || []).includes("tiktok"),
   });
+  const ytChannels = user.yt_channels?.length ? user.yt_channels : user.yt_channel ? [user.yt_channel] : [];
+  const fbPages = user.fb_pages?.length ? user.fb_pages : user.fb_page ? [user.fb_page] : [];
+  const [ytChannelId, setYtChannelId] = useState(
+    () => post.yt_channel_id || user.yt_default_channel_id || ytChannels[0]?.id || ""
+  );
+  const [fbPageId, setFbPageId] = useState(
+    () => post.fb_page_id || user.fb_page_id || fbPages[0]?.id || ""
+  );
   const [tiktokPrivacy, setTiktokPrivacy] = useState(post.tiktok_privacy || "PUBLIC_TO_EVERYONE");
+
+  const selectedYt = ytChannels.find((c) => c.id === ytChannelId) || ytChannels[0] || null;
+  const selectedFb = fbPages.find((p) => p.id === fbPageId) || fbPages[0] || null;
 
   const [replaceMode, setReplaceMode] = useState("keep"); // "keep" | "upload" | "drive"
   const [file, setFile] = useState(null);
@@ -91,6 +102,8 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
         fd.append("title", title.trim());
         fd.append("description", description);
         platforms.forEach((p) => fd.append("platforms", p));
+        if (platforms.includes("youtube") && selectedYt?.id) fd.append("yt_channel_id", selectedYt.id);
+        if (platforms.includes("facebook") && selectedFb?.id) fd.append("fb_page_id", selectedFb.id);
         if (platforms.includes("tiktok")) fd.append("tiktok_privacy", tiktokPrivacy);
         fd.append("publish_at_utc", when.toISOString());
         fd.append("video", file);
@@ -103,6 +116,12 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
           platforms,
           publish_at_utc: when.toISOString(),
         };
+        if (platforms.includes("youtube") && selectedYt?.id) {
+          payload.yt_channel_id = selectedYt.id;
+        }
+        if (platforms.includes("facebook") && selectedFb?.id) {
+          payload.fb_page_id = selectedFb.id;
+        }
         if (platforms.includes("tiktok")) {
           payload.tiktok_privacy = tiktokPrivacy;
         }
@@ -199,14 +218,14 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                 {
                   k: "youtube",
                   label: "YouTube",
-                  sub: user.youtube ? user.yt_channel?.title || "Connected" : "Not connected",
+                  sub: user.youtube ? selectedYt?.title || user.yt_channel?.title || "Connected" : "Not connected",
                   icon: <YT s={15} />,
                   on: user.youtube,
                 },
                 {
                   k: "facebook",
                   label: "Facebook Page",
-                  sub: user.facebook ? user.fb_page_name || "Connected" : "Not connected",
+                  sub: user.facebook ? selectedFb?.name || user.fb_page_name || "Connected" : "Not connected",
                   icon: <FB s={16} />,
                   on: user.facebook,
                 },
@@ -254,6 +273,50 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                 );
               })}
             </div>
+
+            {pl.youtube && ytChannels.length > 1 && (
+              <div className="mt-3 rounded-lg border border-line bg-bg p-3">
+                <label className="lbl mb-1" htmlFor="edit-yt-channel">
+                  YouTube channel
+                </label>
+                <select
+                  id="edit-yt-channel"
+                  className="inp py-1.5 text-xs"
+                  value={selectedYt?.id || ""}
+                  disabled={busy}
+                  onChange={(e) => setYtChannelId(e.target.value)}
+                >
+                  {ytChannels.map((ch) => (
+                    <option key={ch.id} value={ch.id}>
+                      {ch.title}
+                      {ch.handle ? ` (${ch.handle})` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {pl.facebook && fbPages.length > 1 && (
+              <div className="mt-3 rounded-lg border border-line bg-bg p-3">
+                <label className="lbl mb-1" htmlFor="edit-fb-page">
+                  Facebook Page
+                </label>
+                <select
+                  id="edit-fb-page"
+                  className="inp py-1.5 text-xs"
+                  value={selectedFb?.id || ""}
+                  disabled={busy}
+                  onChange={(e) => setFbPageId(e.target.value)}
+                >
+                  {fbPages.map((pg) => (
+                    <option key={pg.id} value={pg.id}>
+                      {pg.name}
+                      {pg.category ? ` — ${pg.category}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             {pl.tiktok && (
               <div className="mt-3 rounded-lg border border-line bg-bg p-3">
