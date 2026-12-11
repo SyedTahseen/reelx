@@ -23,23 +23,31 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
   const [description, setDescription] = useState(post.description || "");
   const [date, setDate] = useState(() => toLocalDate(initialWhen));
   const [time, setTime] = useState(() => toLocalTime(initialWhen));
-  const [pl, setPl] = useState({
-    youtube: (post.platforms || []).includes("youtube"),
-    facebook: (post.platforms || []).includes("facebook"),
-    tiktok: (post.platforms || []).includes("tiktok"),
-  });
   const ytChannels = user.yt_channels?.length ? user.yt_channels : user.yt_channel ? [user.yt_channel] : [];
   const fbPages = user.fb_pages?.length ? user.fb_pages : user.fb_page ? [user.fb_page] : [];
-  const [ytChannelId, setYtChannelId] = useState(
-    () => post.yt_channel_id || user.yt_default_channel_id || ytChannels[0]?.id || ""
-  );
-  const [fbPageId, setFbPageId] = useState(
-    () => post.fb_page_id || user.fb_page_id || fbPages[0]?.id || ""
-  );
+  const validYtIds = new Set(ytChannels.map((c) => c.id));
+  const validFbIds = new Set(fbPages.map((p) => p.id));
+
+  const [selectedYtIds, setSelectedYtIds] = useState(() => {
+    if (post.yt_targets?.length) return post.yt_targets.map((t) => t.id).filter((id) => validYtIds.has(id));
+    if (post.yt_channel_id && validYtIds.has(post.yt_channel_id)) return [post.yt_channel_id];
+    if ((post.platforms || []).includes("youtube") && ytChannels[0]) return [ytChannels[0].id];
+    return [];
+  });
+  const [selectedFbIds, setSelectedFbIds] = useState(() => {
+    if (post.fb_targets?.length) return post.fb_targets.map((t) => t.id).filter((id) => validFbIds.has(id));
+    if (post.fb_page_id && validFbIds.has(post.fb_page_id)) return [post.fb_page_id];
+    if ((post.platforms || []).includes("facebook") && fbPages[0]) return [fbPages[0].id];
+    return [];
+  });
+  const [tiktokOn, setTiktokOn] = useState(() => (post.platforms || []).includes("tiktok"));
   const [tiktokPrivacy, setTiktokPrivacy] = useState(post.tiktok_privacy || "PUBLIC_TO_EVERYONE");
 
-  const selectedYt = ytChannels.find((c) => c.id === ytChannelId) || ytChannels[0] || null;
-  const selectedFb = fbPages.find((p) => p.id === fbPageId) || fbPages[0] || null;
+  const toggleYtId = (id) =>
+    setSelectedYtIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleFbId = (id) =>
+    setSelectedFbIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const selectedTotal = selectedYtIds.length + selectedFbIds.length + (tiktokOn ? 1 : 0);
 
   const [replaceMode, setReplaceMode] = useState("keep"); // "keep" | "upload" | "drive"
   const [file, setFile] = useState(null);
@@ -86,11 +94,14 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
   const submit = async (e) => {
     e.preventDefault();
     setErr("");
-    const platforms = Object.keys(pl).filter((k) => pl[k]);
+    const platforms = [];
+    if (selectedYtIds.length > 0) platforms.push("youtube");
+    if (selectedFbIds.length > 0) platforms.push("facebook");
+    if (tiktokOn) platforms.push("tiktok");
     const when = new Date(`${date}T${time}`);
 
     if (!title.trim()) return setErr("Add a title.");
-    if (!platforms.length) return setErr("Pick at least one platform.");
+    if (!platforms.length) return setErr("Pick at least one destination channel or Page.");
     if (Number.isNaN(when.getTime())) return setErr("Pick a valid date and time.");
     if (replaceMode === "upload" && !file) return setErr("Choose a replacement video file or switch back to Keep current.");
     if (replaceMode === "drive" && !driveFile) return setErr("Select a Google Drive video or switch back to Keep current.");
@@ -102,9 +113,9 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
         fd.append("title", title.trim());
         fd.append("description", description);
         platforms.forEach((p) => fd.append("platforms", p));
-        if (platforms.includes("youtube") && selectedYt?.id) fd.append("yt_channel_id", selectedYt.id);
-        if (platforms.includes("facebook") && selectedFb?.id) fd.append("fb_page_id", selectedFb.id);
-        if (platforms.includes("tiktok")) fd.append("tiktok_privacy", tiktokPrivacy);
+        selectedYtIds.forEach((id) => fd.append("yt_channel_ids", id));
+        selectedFbIds.forEach((id) => fd.append("fb_page_ids", id));
+        if (tiktokOn) fd.append("tiktok_privacy", tiktokPrivacy);
         fd.append("publish_at_utc", when.toISOString());
         fd.append("video", file);
         setPct(0);
@@ -114,15 +125,11 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
           title: title.trim(),
           description,
           platforms,
+          yt_channel_ids: selectedYtIds,
+          fb_page_ids: selectedFbIds,
           publish_at_utc: when.toISOString(),
         };
-        if (platforms.includes("youtube") && selectedYt?.id) {
-          payload.yt_channel_id = selectedYt.id;
-        }
-        if (platforms.includes("facebook") && selectedFb?.id) {
-          payload.fb_page_id = selectedFb.id;
-        }
-        if (platforms.includes("tiktok")) {
+        if (tiktokOn) {
           payload.tiktok_privacy = tiktokPrivacy;
         }
         if (replaceMode === "drive" && driveFile) {
@@ -212,45 +219,207 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
 
           {/* Platforms */}
           <div>
-            <span className="lbl">Post to*</span>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {[
-                {
-                  k: "youtube",
-                  label: "YouTube",
-                  sub: user.youtube ? selectedYt?.title || user.yt_channel?.title || "Connected" : "Not connected",
-                  icon: <YT s={15} />,
-                  on: user.youtube,
-                },
-                {
-                  k: "facebook",
-                  label: "Facebook Page",
-                  sub: user.facebook ? selectedFb?.name || user.fb_page_name || "Connected" : "Not connected",
-                  icon: <FB s={16} />,
-                  on: user.facebook,
-                },
-                {
-                  k: "tiktok",
-                  label: "TikTok",
-                  sub: user.tiktok
-                    ? user.tiktok_profile?.username || user.tiktok_profile?.display_name || "Connected"
-                    : "Not connected",
-                  icon: <TT s={16} />,
-                  on: user.tiktok,
-                },
-              ].map((item) => {
-                const selected = pl[item.k];
-                return (
+            <span className="lbl">
+              Post to*{selectedTotal > 0 ? ` (${selectedTotal} selected)` : ""}
+            </span>
+
+            <div className="space-y-3">
+              {ytChannels.length > 1 && (
+                <div className="rounded-lg border border-line bg-bg p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                      <YT s={13} />
+                      YouTube channels
+                      {selectedYtIds.length > 0 && (
+                        <span className="font-mono text-[11px] text-mute">
+                          ({selectedYtIds.length}/{ytChannels.length})
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setSelectedYtIds(
+                          selectedYtIds.length === ytChannels.length ? [] : ytChannels.map((c) => c.id)
+                        )
+                      }
+                      className="text-[11px] font-medium text-mute underline underline-offset-2 hover:text-ink"
+                    >
+                      {selectedYtIds.length === ytChannels.length ? "Clear" : "Select all"}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {ytChannels.map((ch) => {
+                      const checked = selectedYtIds.includes(ch.id);
+                      return (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => toggleYtId(ch.id)}
+                          aria-pressed={checked}
+                          className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                            checked
+                              ? "border-ink/60 bg-elev"
+                              : "border-line bg-panel hover:border-subtle"
+                          }`}
+                        >
+                          {ch.avatar ? (
+                            <img
+                              src={ch.avatar}
+                              alt={ch.title}
+                              referrerPolicy="no-referrer"
+                              className="h-5 w-5 shrink-0 rounded-full border border-line object-cover"
+                            />
+                          ) : (
+                            <YT s={13} />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-ink">{ch.title}</span>
+                            {ch.handle && (
+                              <span className="block truncate font-mono text-[10px] text-mute">{ch.handle}</span>
+                            )}
+                          </span>
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                              checked
+                                ? "border-white bg-white text-[#0c0d0f]"
+                                : "border-line bg-bg text-transparent"
+                            }`}
+                          >
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {fbPages.length > 1 && (
+                <div className="rounded-lg border border-line bg-bg p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                      <FB s={14} />
+                      Facebook Pages
+                      {selectedFbIds.length > 0 && (
+                        <span className="font-mono text-[11px] text-mute">
+                          ({selectedFbIds.length}/{fbPages.length})
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        setSelectedFbIds(
+                          selectedFbIds.length === fbPages.length ? [] : fbPages.map((p) => p.id)
+                        )
+                      }
+                      className="text-[11px] font-medium text-mute underline underline-offset-2 hover:text-ink"
+                    >
+                      {selectedFbIds.length === fbPages.length ? "Clear" : "Select all"}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {fbPages.map((pg) => {
+                      const checked = selectedFbIds.includes(pg.id);
+                      return (
+                        <button
+                          key={pg.id}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => toggleFbId(pg.id)}
+                          aria-pressed={checked}
+                          className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors ${
+                            checked
+                              ? "border-ink/60 bg-elev"
+                              : "border-line bg-panel hover:border-subtle"
+                          }`}
+                        >
+                          {pg.avatar ? (
+                            <img
+                              src={pg.avatar}
+                              alt={pg.name}
+                              referrerPolicy="no-referrer"
+                              className="h-5 w-5 shrink-0 rounded-full border border-line object-cover"
+                            />
+                          ) : (
+                            <FB s={14} />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-ink">{pg.name}</span>
+                            {pg.category && (
+                              <span className="block truncate text-[10px] text-mute">{pg.category}</span>
+                            )}
+                          </span>
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                              checked
+                                ? "border-white bg-white text-[#0c0d0f]"
+                                : "border-line bg-bg text-transparent"
+                            }`}
+                          >
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {[
+                  ...(ytChannels.length <= 1
+                    ? [
+                        {
+                          k: "youtube",
+                          label: "YouTube",
+                          sub: user.youtube ? ytChannels[0]?.title || "Connected" : "Not connected",
+                          icon: <YT s={15} />,
+                          on: user.youtube,
+                          selected: ytChannels.length === 1 && selectedYtIds.includes(ytChannels[0].id),
+                          toggle: () => ytChannels[0] && toggleYtId(ytChannels[0].id),
+                        },
+                      ]
+                    : []),
+                  ...(fbPages.length <= 1
+                    ? [
+                        {
+                          k: "facebook",
+                          label: "Facebook Page",
+                          sub: user.facebook ? fbPages[0]?.name || user.fb_page_name || "Connected" : "Not connected",
+                          icon: <FB s={16} />,
+                          on: user.facebook,
+                          selected: fbPages.length === 1 && selectedFbIds.includes(fbPages[0].id),
+                          toggle: () => fbPages[0] && toggleFbId(fbPages[0].id),
+                        },
+                      ]
+                    : []),
+                  {
+                    k: "tiktok",
+                    label: "TikTok",
+                    sub: user.tiktok
+                      ? user.tiktok_profile?.username || user.tiktok_profile?.display_name || "Connected"
+                      : "Not connected",
+                    icon: <TT s={16} />,
+                    on: user.tiktok,
+                    selected: tiktokOn,
+                    toggle: () => setTiktokOn((v) => !v),
+                  },
+                ].map((item) => (
                   <button
                     key={item.k}
                     type="button"
                     disabled={!item.on || busy}
-                    onClick={() => setPl((prev) => ({ ...prev, [item.k]: !prev[item.k] }))}
-                    aria-pressed={selected}
+                    onClick={item.toggle}
+                    aria-pressed={item.selected}
                     className={`flex min-w-0 items-center gap-2.5 rounded-lg border p-2.5 text-left transition-colors ${
                       !item.on
                         ? "cursor-not-allowed border-line/60 bg-bg/40 opacity-50"
-                        : selected
+                        : item.selected
                         ? "border-ink/60 bg-elev"
                         : "border-line bg-bg hover:border-subtle"
                     }`}
@@ -262,7 +431,7 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                     </span>
                     <span
                       className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                        selected
+                        item.selected
                           ? "border-white bg-white text-[#0c0d0f]"
                           : "border-line bg-bg text-transparent"
                       }`}
@@ -270,55 +439,11 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                       <Check size={11} strokeWidth={3} />
                     </span>
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
 
-            {pl.youtube && ytChannels.length > 1 && (
-              <div className="mt-3 rounded-lg border border-line bg-bg p-3">
-                <label className="lbl mb-1" htmlFor="edit-yt-channel">
-                  YouTube channel
-                </label>
-                <select
-                  id="edit-yt-channel"
-                  className="inp py-1.5 text-xs"
-                  value={selectedYt?.id || ""}
-                  disabled={busy}
-                  onChange={(e) => setYtChannelId(e.target.value)}
-                >
-                  {ytChannels.map((ch) => (
-                    <option key={ch.id} value={ch.id}>
-                      {ch.title}
-                      {ch.handle ? ` (${ch.handle})` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {pl.facebook && fbPages.length > 1 && (
-              <div className="mt-3 rounded-lg border border-line bg-bg p-3">
-                <label className="lbl mb-1" htmlFor="edit-fb-page">
-                  Facebook Page
-                </label>
-                <select
-                  id="edit-fb-page"
-                  className="inp py-1.5 text-xs"
-                  value={selectedFb?.id || ""}
-                  disabled={busy}
-                  onChange={(e) => setFbPageId(e.target.value)}
-                >
-                  {fbPages.map((pg) => (
-                    <option key={pg.id} value={pg.id}>
-                      {pg.name}
-                      {pg.category ? ` — ${pg.category}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {pl.tiktok && (
+            {tiktokOn && (
               <div className="mt-3 rounded-lg border border-line bg-bg p-3">
                 <label className="lbl mb-1" htmlFor="edit-tt-priv">
                   TikTok delivery &amp; privacy

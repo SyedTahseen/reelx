@@ -23,9 +23,7 @@ const send = (method, body) => ({
 export const api = {
   me: () => req("/api/me"),
   refreshAccounts: () => req("/api/accounts/refresh", { method: "POST" }),
-  selectYoutubeChannel: (channel_id) => req("/api/accounts/youtube/select", send("POST", { channel_id })),
   removeYoutubeChannel: (channel_id) => req(`/api/accounts/youtube/${encodeURIComponent(channel_id)}`, { method: "DELETE" }),
-  selectFacebookPage: (page_id) => req("/api/accounts/facebook/select", send("POST", { page_id })),
   login: (b) => req("/api/login", send("POST", b)),
   register: (b) => req("/api/register", send("POST", b)),
   logout: () => req("/api/logout", { method: "POST" }),

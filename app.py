@@ -695,7 +695,27 @@ def user_json(u):
     }
 
 
+def post_yt_targets(p):
+    raw = p.get("yt_targets")
+    if isinstance(raw, list) and raw:
+        return [{"id": t["id"], "title": t.get("title") or "YouTube"} for t in raw if isinstance(t, dict) and t.get("id")]
+    if p.get("yt_channel_id"):
+        return [{"id": p["yt_channel_id"], "title": p.get("yt_channel_title") or "YouTube"}]
+    return []
+
+
+def post_fb_targets(p):
+    raw = p.get("fb_targets")
+    if isinstance(raw, list) and raw:
+        return [{"id": t["id"], "name": t.get("name") or "Facebook Page"} for t in raw if isinstance(t, dict) and t.get("id")]
+    if p.get("fb_page_id"):
+        return [{"id": p["fb_page_id"], "name": p.get("fb_page_name") or "Facebook Page"}]
+    return []
+
+
 def post_json(p, owner_username=None):
+    yt_targets = post_yt_targets(p)
+    fb_targets = post_fb_targets(p)
     out = {
         "id": str(p["_id"]),
         "user_id": p.get("user_id"),
@@ -708,10 +728,12 @@ def post_json(p, owner_username=None):
         "source": p.get("source", "upload"),
         "original_name": p.get("original_name") or p.get("filename", ""),
         "tiktok_privacy": p.get("tiktok_privacy", "PUBLIC_TO_EVERYONE"),
-        "yt_channel_id": p.get("yt_channel_id"),
-        "yt_channel_title": p.get("yt_channel_title"),
-        "fb_page_id": p.get("fb_page_id"),
-        "fb_page_name": p.get("fb_page_name"),
+        "yt_targets": yt_targets,
+        "fb_targets": fb_targets,
+        "yt_channel_id": yt_targets[0]["id"] if yt_targets else p.get("yt_channel_id"),
+        "yt_channel_title": yt_targets[0]["title"] if yt_targets else p.get("yt_channel_title"),
+        "fb_page_id": fb_targets[0]["id"] if fb_targets else p.get("fb_page_id"),
+        "fb_page_name": fb_targets[0]["name"] if fb_targets else p.get("fb_page_name"),
     }
     if owner_username is not None:
         out["owner_username"] = owner_username
@@ -780,21 +802,6 @@ def api_refresh_accounts():
     return jsonify(user_json(u))
 
 
-@app.post("/api/accounts/youtube/select")
-@approved_required
-def api_select_youtube_channel():
-    u = me()
-    d = request.get_json(silent=True) or {}
-    cid = str(d.get("channel_id") or "").strip()
-    chs = user_yt_channels(u)
-    if not cid or not any(c.get("id") == cid for c in chs):
-        return err("YouTube channel not found.", 404)
-    synced = sync_yt_default_fields(chs, default_id=cid)
-    users.update_one({"_id": u["_id"]}, {"$set": synced})
-    u.update(synced)
-    return jsonify(user_json(u))
-
-
 @app.delete("/api/accounts/youtube/<channel_id>")
 @approved_required
 def api_remove_youtube_channel(channel_id):
@@ -804,21 +811,6 @@ def api_remove_youtube_channel(channel_id):
     if len(remaining) == len(chs):
         return err("YouTube channel not found.", 404)
     synced = sync_yt_default_fields(remaining, default_id=u.get("yt_default_channel_id"))
-    users.update_one({"_id": u["_id"]}, {"$set": synced})
-    u.update(synced)
-    return jsonify(user_json(u))
-
-
-@app.post("/api/accounts/facebook/select")
-@approved_required
-def api_select_facebook_page():
-    u = me()
-    d = request.get_json(silent=True) or {}
-    pid = str(d.get("page_id") or "").strip()
-    pages = user_fb_pages(u)
-    if not pid or not any(p.get("id") == pid for p in pages):
-        return err("Facebook Page not found.", 404)
-    synced = sync_fb_default_fields(pages, default_id=pid)
     users.update_one({"_id": u["_id"]}, {"$set": synced})
     u.update(synced)
     return jsonify(user_json(u))
@@ -891,47 +883,89 @@ def api_posts():
     return jsonify([post_json(p) for p in rows])
 
 
+def dedupe_ids(values):
+    out, seen = [], set()
+    for v in values or []:
+        s = str(v or "").strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def resolve_post_destinations(u, plats_in, yt_ids_in, fb_ids_in):
+    plats = []
+    for p in plats_in or []:
+        if p in VALID_PLATFORMS and p not in plats:
+            plats.append(p)
+    yt_ids = dedupe_ids(yt_ids_in)
+    fb_ids = dedupe_ids(fb_ids_in)
+
+    if yt_ids and "youtube" not in plats:
+        plats.append("youtube")
+    if fb_ids and "facebook" not in plats:
+        plats.append("facebook")
+
+    yt_targets = []
+    if "youtube" in plats:
+        chs = user_yt_channels(u)
+        if not chs:
+            return None, None, None, "Connect YouTube first."
+        ch_map = {c["id"]: c for c in chs}
+        chosen_ids = yt_ids if yt_ids else [chs[0]["id"]]
+        for cid in chosen_ids:
+            ch = ch_map.get(cid)
+            if not ch:
+                return None, None, None, "One of the selected YouTube channels is not connected."
+            yt_targets.append({"id": ch["id"], "title": ch.get("title") or "YouTube Channel"})
+
+    fb_targets = []
+    if "facebook" in plats:
+        pages = user_fb_pages(u)
+        if not pages:
+            return None, None, None, "Connect Facebook first."
+        pg_map = {pg["id"]: pg for pg in pages}
+        chosen_ids = fb_ids if fb_ids else [pages[0]["id"]]
+        for pid in chosen_ids:
+            pg = pg_map.get(pid)
+            if not pg:
+                return None, None, None, "One of the selected Facebook Pages is not connected."
+            fb_targets.append({"id": pg["id"], "name": pg.get("name") or "Facebook Page"})
+
+    if "tiktok" in plats and not u.get("tiktok_token"):
+        return None, None, None, "Connect TikTok first."
+
+    if not plats:
+        return None, None, None, "Pick at least one destination."
+    return plats, yt_targets, fb_targets, None
+
+
 @app.post("/api/posts")
 @approved_required
 def api_new_post():
     u = me()
     f = request.files.get("video")
     drive_ref = (request.form.get("drive_file_id") or request.form.get("drive_url") or "").strip()
-    plats = [p for p in request.form.getlist("platforms") if p in VALID_PLATFORMS]
+    plats_raw = request.form.getlist("platforms")
     title = request.form.get("title", "").strip()
     description = request.form.get("description", "")
     tiktok_privacy = request.form.get("tiktok_privacy", "PUBLIC_TO_EVERYONE").strip()
     if tiktok_privacy not in TIKTOK_PRIVACY_OPTIONS:
         tiktok_privacy = "PUBLIC_TO_EVERYONE"
-    req_yt_id = (request.form.get("yt_channel_id") or "").strip()
-    req_fb_id = (request.form.get("fb_page_id") or "").strip()
+    yt_ids_raw = request.form.getlist("yt_channel_ids") or ([request.form.get("yt_channel_id")] if request.form.get("yt_channel_id") else [])
+    fb_ids_raw = request.form.getlist("fb_page_ids") or ([request.form.get("fb_page_id")] if request.form.get("fb_page_id") else [])
 
     try:
         when = parse_publish_utc(request.form.get("publish_at_utc"))
     except Exception:
         return err("Pick a valid date and time.")
 
-    if not title or not plats:
-        return err("Add a title and pick at least one platform.")
+    if not title:
+        return err("Add a title.")
 
-    yt_target = None
-    if "youtube" in plats:
-        if not user_yt_channels(u):
-            return err("Connect YouTube first.")
-        yt_target = get_yt_channel_entry(u, channel_id=req_yt_id or None, strict=bool(req_yt_id))
-        if not yt_target:
-            return err("Selected YouTube channel is not connected.")
-
-    fb_target = None
-    if "facebook" in plats:
-        if not user_fb_pages(u):
-            return err("Connect Facebook first.")
-        fb_target = get_fb_page_entry(u, page_id=req_fb_id or None, strict=bool(req_fb_id))
-        if not fb_target:
-            return err("Selected Facebook Page is not connected.")
-
-    if "tiktok" in plats and not u.get("tiktok_token"):
-        return err("Connect TikTok first.")
+    plats, yt_targets, fb_targets, dest_err = resolve_post_destinations(u, plats_raw, yt_ids_raw, fb_ids_raw)
+    if dest_err:
+        return err(dest_err)
 
     if f and f.filename:
         ext = os.path.splitext(f.filename)[1].lower()
@@ -961,10 +995,12 @@ def api_new_post():
         "description": description,
         "platforms": plats,
         "tiktok_privacy": tiktok_privacy,
-        "yt_channel_id": yt_target["id"] if yt_target else None,
-        "yt_channel_title": yt_target.get("title") if yt_target else None,
-        "fb_page_id": fb_target["id"] if fb_target else None,
-        "fb_page_name": fb_target.get("name") if fb_target else None,
+        "yt_targets": yt_targets,
+        "fb_targets": fb_targets,
+        "yt_channel_id": yt_targets[0]["id"] if yt_targets else None,
+        "yt_channel_title": yt_targets[0]["title"] if yt_targets else None,
+        "fb_page_id": fb_targets[0]["id"] if fb_targets else None,
+        "fb_page_name": fb_targets[0]["name"] if fb_targets else None,
         "publish_at": when,
         "status": "scheduled",
         "results": {},
@@ -991,17 +1027,30 @@ def api_update_post(pid):
     if p["status"] == "done":
         return err("Published videos cannot be edited.")
 
+    existing_yt_ids = [t["id"] for t in post_yt_targets(p)]
+    existing_fb_ids = [t["id"] for t in post_fb_targets(p)]
+
     is_multipart = request.content_type and "multipart/form-data" in request.content_type
     if is_multipart:
         title = request.form.get("title", p["title"]).strip()
         description = request.form.get("description", p.get("description", ""))
-        plats_raw = request.form.getlist("platforms") or p["platforms"]
+        plats_raw = request.form.getlist("platforms") if "platforms" in request.form else p["platforms"]
         publish_raw = request.form.get("publish_at_utc")
         new_file = request.files.get("video")
         drive_ref = (request.form.get("drive_file_id") or request.form.get("drive_url") or "").strip()
         tt_priv_raw = request.form.get("tiktok_privacy")
-        req_yt_id = (request.form.get("yt_channel_id") if "yt_channel_id" in request.form else p.get("yt_channel_id") or "").strip()
-        req_fb_id = (request.form.get("fb_page_id") if "fb_page_id" in request.form else p.get("fb_page_id") or "").strip()
+        if "yt_channel_ids" in request.form:
+            yt_ids_raw = request.form.getlist("yt_channel_ids")
+        elif "yt_channel_id" in request.form:
+            yt_ids_raw = [request.form.get("yt_channel_id")]
+        else:
+            yt_ids_raw = existing_yt_ids if "youtube" in plats_raw else []
+        if "fb_page_ids" in request.form:
+            fb_ids_raw = request.form.getlist("fb_page_ids")
+        elif "fb_page_id" in request.form:
+            fb_ids_raw = [request.form.get("fb_page_id")]
+        else:
+            fb_ids_raw = existing_fb_ids if "facebook" in plats_raw else []
     else:
         d = request.get_json(silent=True) or {}
         title = str(d.get("title", p["title"])).strip()
@@ -1011,33 +1060,25 @@ def api_update_post(pid):
         new_file = None
         drive_ref = str(d.get("drive_file_id") or d.get("drive_url") or "").strip()
         tt_priv_raw = d.get("tiktok_privacy")
-        req_yt_id = str(d.get("yt_channel_id") if "yt_channel_id" in d else (p.get("yt_channel_id") or "")).strip()
-        req_fb_id = str(d.get("fb_page_id") if "fb_page_id" in d else (p.get("fb_page_id") or "")).strip()
+        if "yt_channel_ids" in d:
+            yt_ids_raw = d.get("yt_channel_ids") or []
+        elif "yt_channel_id" in d:
+            yt_ids_raw = [d.get("yt_channel_id")] if d.get("yt_channel_id") else []
+        else:
+            yt_ids_raw = existing_yt_ids if "youtube" in (plats_raw or []) else []
+        if "fb_page_ids" in d:
+            fb_ids_raw = d.get("fb_page_ids") or []
+        elif "fb_page_id" in d:
+            fb_ids_raw = [d.get("fb_page_id")] if d.get("fb_page_id") else []
+        else:
+            fb_ids_raw = existing_fb_ids if "facebook" in (plats_raw or []) else []
 
-    plats = [x for x in (plats_raw or []) if x in VALID_PLATFORMS]
     if not title:
         return err("Add a title.")
-    if not plats:
-        return err("Pick at least one platform.")
 
-    yt_target = None
-    if "youtube" in plats:
-        if not user_yt_channels(u):
-            return err("Connect YouTube first.")
-        yt_target = get_yt_channel_entry(u, channel_id=req_yt_id or None, strict=bool(req_yt_id))
-        if not yt_target:
-            return err("Selected YouTube channel is not connected.")
-
-    fb_target = None
-    if "facebook" in plats:
-        if not user_fb_pages(u):
-            return err("Connect Facebook first.")
-        fb_target = get_fb_page_entry(u, page_id=req_fb_id or None, strict=bool(req_fb_id))
-        if not fb_target:
-            return err("Selected Facebook Page is not connected.")
-
-    if "tiktok" in plats and not u.get("tiktok_token"):
-        return err("Connect TikTok first.")
+    plats, yt_targets, fb_targets, dest_err = resolve_post_destinations(u, plats_raw, yt_ids_raw, fb_ids_raw)
+    if dest_err:
+        return err(dest_err)
 
     when = p["publish_at"]
     if publish_raw:
@@ -1051,10 +1092,12 @@ def api_update_post(pid):
         "description": description,
         "platforms": plats,
         "publish_at": when,
-        "yt_channel_id": yt_target["id"] if yt_target else None,
-        "yt_channel_title": yt_target.get("title") if yt_target else None,
-        "fb_page_id": fb_target["id"] if fb_target else None,
-        "fb_page_name": fb_target.get("name") if fb_target else None,
+        "yt_targets": yt_targets,
+        "fb_targets": fb_targets,
+        "yt_channel_id": yt_targets[0]["id"] if yt_targets else None,
+        "yt_channel_title": yt_targets[0]["title"] if yt_targets else None,
+        "fb_page_id": fb_targets[0]["id"] if fb_targets else None,
+        "fb_page_name": fb_targets[0]["name"] if fb_targets else None,
     }
     if tt_priv_raw and str(tt_priv_raw).strip() in TIKTOK_PRIVACY_OPTIONS:
         updates["tiktok_privacy"] = str(tt_priv_raw).strip()
@@ -1494,8 +1537,8 @@ def google_callback():
     return redirect(f"/accounts?connected={requests.utils.quote(label)}")
 
 
-def upload_youtube(u, p):
-    cid = p.get("yt_channel_id")
+def upload_youtube(u, p, channel_id=None):
+    cid = channel_id if channel_id is not None else p.get("yt_channel_id")
     creds = google_creds(u, channel_id=cid, strict=bool(cid))
     if not creds:
         raise RuntimeError("Selected YouTube channel is no longer connected.")
@@ -1549,8 +1592,8 @@ def facebook_callback():
     return redirect(f"/accounts?connected={requests.utils.quote(msg)}")
 
 
-def upload_facebook(u, p):
-    pid = p.get("fb_page_id")
+def upload_facebook(u, p, page_id=None):
+    pid = page_id if page_id is not None else p.get("fb_page_id")
     pg = get_fb_page_entry(u, page_id=pid, strict=bool(pid))
     if not pg or not pg.get("access_token"):
         raise RuntimeError("Selected Facebook Page is no longer connected.")
@@ -1792,7 +1835,41 @@ def disconnect(platform):
 
 
 # ---------- scheduler ----------
-UPLOADERS = {"youtube": upload_youtube, "facebook": upload_facebook, "tiktok": upload_tiktok}
+def build_upload_jobs(p):
+    """Expand a scheduled post into per-channel / per-Page upload jobs."""
+    jobs = []
+    plats = p.get("platforms") or []
+    if "youtube" in plats:
+        yt_targets = post_yt_targets(p)
+        if yt_targets:
+            for t in yt_targets:
+                safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", t["id"])
+                jobs.append({
+                    "key": f"youtube:{safe_id}",
+                    "legacy_key": "youtube" if len(yt_targets) == 1 else None,
+                    "platform": "youtube",
+                    "target_id": t["id"],
+                    "label": t.get("title") or "YouTube",
+                })
+        else:
+            jobs.append({"key": "youtube", "legacy_key": None, "platform": "youtube", "target_id": None, "label": "YouTube"})
+    if "facebook" in plats:
+        fb_targets = post_fb_targets(p)
+        if fb_targets:
+            for t in fb_targets:
+                safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", t["id"])
+                jobs.append({
+                    "key": f"facebook:{safe_id}",
+                    "legacy_key": "facebook" if len(fb_targets) == 1 else None,
+                    "platform": "facebook",
+                    "target_id": t["id"],
+                    "label": t.get("name") or "Facebook Page",
+                })
+        else:
+            jobs.append({"key": "facebook", "legacy_key": None, "platform": "facebook", "target_id": None, "label": "Facebook"})
+    if "tiktok" in plats:
+        jobs.append({"key": "tiktok", "legacy_key": None, "platform": "tiktok", "target_id": None, "label": "TikTok"})
+    return jobs
 
 
 def run_due():
@@ -1804,20 +1881,37 @@ def run_due():
         if not p:
             return
         u = users.find_one({"_id": ObjectId(p["user_id"])}) or {}
-        res = p.get("results") or {}
+        res = dict(p.get("results") or {})
+        jobs = build_upload_jobs(p)
         if not is_approved(u):
-            for plat in p["platforms"]:
-                res[plat] = {"ok": False, "error": "Account is not approved to publish."}
+            for job in jobs:
+                res[job["key"]] = {
+                    "ok": False,
+                    "error": "Account is not approved to publish.",
+                    "platform": job["platform"],
+                    "label": job["label"],
+                }
             posts.update_one({"_id": p["_id"]}, {"$set": {"status": "failed", "results": res}})
             continue
-        for plat in p["platforms"]:
-            if res.get(plat, {}).get("ok"):
+        for job in jobs:
+            key = job["key"]
+            legacy = job["legacy_key"]
+            if res.get(key, {}).get("ok") or (legacy and res.get(legacy, {}).get("ok")):
                 continue  # already posted on an earlier attempt
             try:
-                res[plat] = {"ok": True, "link": UPLOADERS[plat](u, p)}
+                if job["platform"] == "youtube":
+                    link = upload_youtube(u, p, channel_id=job["target_id"])
+                elif job["platform"] == "facebook":
+                    link = upload_facebook(u, p, page_id=job["target_id"])
+                else:
+                    link = upload_tiktok(u, p)
+                res[key] = {"ok": True, "link": link, "platform": job["platform"], "label": job["label"]}
             except Exception as e:
-                res[plat] = {"ok": False, "error": str(e)[:300]}
-        done = all(res.get(x, {}).get("ok") for x in p["platforms"])
+                res[key] = {"ok": False, "error": str(e)[:300], "platform": job["platform"], "label": job["label"]}
+        done = all(
+            res.get(j["key"], {}).get("ok") or (j["legacy_key"] and res.get(j["legacy_key"], {}).get("ok"))
+            for j in jobs
+        )
         posts.update_one({"_id": p["_id"]},
                          {"$set": {"status": "done" if done else "failed", "results": res}})
         if done:

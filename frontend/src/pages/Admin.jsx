@@ -507,32 +507,63 @@ function AdminPostRow({ p, onRefresh }) {
             )}
           </div>
 
+          {((p.yt_targets?.length || 0) > 1 || (p.fb_targets?.length || 0) > 1) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-subtle">
+              {(p.yt_targets || []).map((t) => (
+                <span
+                  key={`yt:${t.id}`}
+                  className="inline-flex max-w-[180px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute"
+                >
+                  <YT s={10} />
+                  <span className="truncate">{t.title}</span>
+                </span>
+              ))}
+              {(p.fb_targets || []).map((t) => (
+                <span
+                  key={`fb:${t.id}`}
+                  className="inline-flex max-w-[180px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute"
+                >
+                  <FB s={11} />
+                  <span className="truncate">{t.name}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
           {resultEntries.some(([, v]) => v.ok && v.link) && (
-            <div className="mt-2 flex flex-wrap items-center gap-3">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               {resultEntries
                 .filter(([, v]) => v.ok && v.link)
-                .map(([k, v]) => (
-                  <a
-                    key={k}
-                    href={v.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium capitalize text-accent transition-opacity hover:opacity-80"
-                  >
-                    View on {k}
-                    <ArrowUpRight size={12} />
-                  </a>
-                ))}
+                .map(([k, v]) => {
+                  const base = k.split(":")[0];
+                  const label = v.label || (base === "youtube" ? "YouTube" : base === "facebook" ? "Facebook" : base === "tiktok" ? "TikTok" : base);
+                  return (
+                    <a
+                      key={k}
+                      href={v.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-accent transition-opacity hover:opacity-80"
+                    >
+                      View on {label}
+                      <ArrowUpRight size={12} />
+                    </a>
+                  );
+                })}
             </div>
           )}
 
           {resultEntries
             .filter(([, v]) => !v.ok && v.error)
-            .map(([k, v]) => (
-              <div key={k} className="mt-2 break-words text-xs text-bad">
-                <span className="font-medium capitalize">{k}:</span> {v.error}
-              </div>
-            ))}
+            .map(([k, v]) => {
+              const base = k.split(":")[0];
+              const label = v.label || (base === "youtube" ? "YouTube" : base === "facebook" ? "Facebook" : base === "tiktok" ? "TikTok" : base);
+              return (
+                <div key={k} className="mt-2 break-words text-xs text-bad">
+                  <span className="font-medium">{label}:</span> {v.error}
+                </div>
+              );
+            })}
         </div>
       </div>
 

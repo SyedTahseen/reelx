@@ -83,50 +83,80 @@ function QueueRow({ p, reload, onEdit }) {
             )}
           </div>
 
-          {((p.platforms.includes("youtube") && p.yt_channel_title && (user.yt_channels?.length || 0) > 1) ||
-            (p.platforms.includes("facebook") && p.fb_page_name && (user.fb_pages?.length || 0) > 1)) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-subtle">
-              {p.platforms.includes("youtube") && p.yt_channel_title && (user.yt_channels?.length || 0) > 1 && (
-                <span className="inline-flex max-w-[190px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute">
-                  <YT s={10} />
-                  <span className="truncate">{p.yt_channel_title}</span>
-                </span>
-              )}
-              {p.platforms.includes("facebook") && p.fb_page_name && (user.fb_pages?.length || 0) > 1 && (
-                <span className="inline-flex max-w-[190px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute">
-                  <FB s={11} />
-                  <span className="truncate">{p.fb_page_name}</span>
-                </span>
-              )}
-            </div>
-          )}
+          {(() => {
+            const ytTargets = p.yt_targets?.length
+              ? p.yt_targets
+              : p.platforms.includes("youtube") && p.yt_channel_title
+              ? [{ id: p.yt_channel_id || "yt", title: p.yt_channel_title }]
+              : [];
+            const fbTargets = p.fb_targets?.length
+              ? p.fb_targets
+              : p.platforms.includes("facebook") && p.fb_page_name
+              ? [{ id: p.fb_page_id || "fb", name: p.fb_page_name }]
+              : [];
+            const showYt = ytTargets.length > 1 || (ytTargets.length === 1 && (user.yt_channels?.length || 0) > 1);
+            const showFb = fbTargets.length > 1 || (fbTargets.length === 1 && (user.fb_pages?.length || 0) > 1);
+            if (!showYt && !showFb) return null;
+            return (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-subtle">
+                {showYt &&
+                  ytTargets.map((t) => (
+                    <span
+                      key={`yt:${t.id}`}
+                      className="inline-flex max-w-[180px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute"
+                    >
+                      <YT s={10} />
+                      <span className="truncate">{t.title}</span>
+                    </span>
+                  ))}
+                {showFb &&
+                  fbTargets.map((t) => (
+                    <span
+                      key={`fb:${t.id}`}
+                      className="inline-flex max-w-[180px] items-center gap-1 truncate rounded border border-line bg-bg px-1.5 py-0.5 text-mute"
+                    >
+                      <FB s={11} />
+                      <span className="truncate">{t.name}</span>
+                    </span>
+                  ))}
+              </div>
+            );
+          })()}
 
           {resultEntries.some(([, v]) => v.ok && v.link) && (
-            <div className="mt-2 flex flex-wrap items-center gap-3">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
               {resultEntries
                 .filter(([, v]) => v.ok && v.link)
-                .map(([k, v]) => (
-                  <a
-                    key={k}
-                    href={v.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-medium capitalize text-accent transition-opacity hover:opacity-80"
-                  >
-                    View on {k}
-                    <ArrowUpRight size={12} />
-                  </a>
-                ))}
+                .map(([k, v]) => {
+                  const base = k.split(":")[0];
+                  const label = v.label || (base === "youtube" ? "YouTube" : base === "facebook" ? "Facebook" : base === "tiktok" ? "TikTok" : base);
+                  return (
+                    <a
+                      key={k}
+                      href={v.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-accent transition-opacity hover:opacity-80"
+                    >
+                      View on {label}
+                      <ArrowUpRight size={12} />
+                    </a>
+                  );
+                })}
             </div>
           )}
 
           {resultEntries
             .filter(([, v]) => !v.ok && v.error)
-            .map(([k, v]) => (
-              <div key={k} className="mt-2 break-words text-xs text-bad">
-                <span className="font-medium capitalize">{k}:</span> {v.error}
-              </div>
-            ))}
+            .map(([k, v]) => {
+              const base = k.split(":")[0];
+              const label = v.label || (base === "youtube" ? "YouTube" : base === "facebook" ? "Facebook" : base === "tiktok" ? "TikTok" : base);
+              return (
+                <div key={k} className="mt-2 break-words text-xs text-bad">
+                  <span className="font-medium">{label}:</span> {v.error}
+                </div>
+              );
+            })}
         </div>
       </div>
 
@@ -427,7 +457,7 @@ export default function Dashboard() {
             <div className="divide-y divide-line">
               {/* YouTube Row */}
               <div className="flex items-center gap-3 px-5 py-3.5">
-                {user.youtube && yt?.avatar ? (
+                {user.youtube && (user.yt_channels?.length || 0) <= 1 && yt?.avatar ? (
                   <img
                     src={yt.avatar}
                     alt={yt.title}
@@ -442,23 +472,29 @@ export default function Dashboard() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium text-ink">
-                      {user.youtube ? yt?.title || "YouTube" : "YouTube"}
+                      {user.youtube
+                        ? (user.yt_channels?.length || 0) > 1
+                          ? "YouTube"
+                          : yt?.title || "YouTube"
+                        : "YouTube"}
                     </span>
                     {(user.yt_channels?.length || 0) > 1 && (
                       <span className="shrink-0 rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-[10px] text-mute">
-                        +{user.yt_channels.length - 1}
+                        {user.yt_channels.length} channels
                       </span>
                     )}
                   </div>
                   <div className="truncate text-xs text-mute">
                     {user.youtube
-                      ? [
-                          yt?.handle,
-                          yt?.subscribers != null ? `${fmtCompact(yt.subscribers)} subs` : null,
-                          user.drive ? "Drive ready" : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Channel connected"
+                      ? (user.yt_channels?.length || 0) > 1
+                        ? user.yt_channels.map((c) => c.title).join(", ")
+                        : [
+                            yt?.handle,
+                            yt?.subscribers != null ? `${fmtCompact(yt.subscribers)} subs` : null,
+                            user.drive ? "Drive ready" : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "Channel connected"
                       : "Not connected"}
                   </div>
                 </div>
@@ -473,7 +509,7 @@ export default function Dashboard() {
 
               {/* Facebook Row */}
               <div className="flex items-center gap-3 px-5 py-3.5">
-                {user.facebook && fb?.avatar ? (
+                {user.facebook && (user.fb_pages?.length || 0) <= 1 && fb?.avatar ? (
                   <img
                     src={fb.avatar}
                     alt={fb.name}
@@ -488,22 +524,28 @@ export default function Dashboard() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium text-ink">
-                      {user.facebook ? fb?.name || user.fb_page_name || "Facebook Page" : "Facebook Page"}
+                      {user.facebook
+                        ? (user.fb_pages?.length || 0) > 1
+                          ? "Facebook Pages"
+                          : fb?.name || user.fb_page_name || "Facebook Page"
+                        : "Facebook Pages"}
                     </span>
                     {(user.fb_pages?.length || 0) > 1 && (
                       <span className="shrink-0 rounded border border-line bg-bg px-1.5 py-0.5 font-mono text-[10px] text-mute">
-                        +{user.fb_pages.length - 1}
+                        {user.fb_pages.length} Pages
                       </span>
                     )}
                   </div>
                   <div className="truncate text-xs text-mute">
                     {user.facebook
-                      ? [
-                          fb?.category,
-                          fb?.followers != null ? `${fmtCompact(fb.followers)} followers` : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ") || "Page connected"
+                      ? (user.fb_pages?.length || 0) > 1
+                        ? user.fb_pages.map((p) => p.name).join(", ")
+                        : [
+                            fb?.category,
+                            fb?.followers != null ? `${fmtCompact(fb.followers)} followers` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ") || "Page connected"
                       : "Not connected"}
                   </div>
                 </div>
