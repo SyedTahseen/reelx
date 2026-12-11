@@ -23,7 +23,7 @@ export default function Auth({ mode }) {
         <Link to={reg ? "/login" : "/register"} className="btn btn-dark btn-sm">{reg ? "Log in" : "Create account"}</Link>
       </header>
       <div className="mx-auto grid max-w-[1200px] items-center gap-10 px-5 pb-12 pt-6 md:px-10 lg:grid-cols-2 lg:gap-12 lg:pt-16">
-        <section className="order-2 lg:order-1">
+        <section>
           <div className="eyebrow">{reg ? "Join Reelclock" : "Welcome back"}</div>
           <h1 className="mt-4 text-[36px] font-light leading-[1.05] tracking-tight sm:text-[48px] md:text-[68px]">Schedule once.<br />Post everywhere.</h1>
           <p className="mt-6 max-w-md text-mute">Plan your videos with friends and let Reelclock publish to YouTube and Facebook while you sleep.</p>
@@ -31,7 +31,8 @@ export default function Auth({ mode }) {
             {STEPS.map((t, i) => <li key={t} className="flex gap-3"><span className="font-mono text-ink">0{i + 1}</span>{t}</li>)}
           </ol>
         </section>
-        <div className="relative order-1 pb-10 lg:order-2">
+        <div className="relative pb-10">
+          <div aria-hidden className="absolute inset-x-0 bottom-0 top-20 rounded-3xl bg-gradient-to-b from-transparent via-[#16286e] to-[#5b8cff]" />
           <form onSubmit={submit} className="card light relative z-10 mx-auto w-[calc(100%-2rem)] max-w-md p-5 shadow-2xl sm:p-6 md:p-7">
             <h2 className="text-xl font-semibold">{reg ? "Create your account" : "Log in"}</h2>
             <p className="text-sm text-mute">{reg ? "You need an invite code from a friend." : "Manage your schedule."}</p>

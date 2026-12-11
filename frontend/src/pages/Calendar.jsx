@@ -20,7 +20,7 @@ export default function Calendar() {
     <>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
         <div><div className="eyebrow">Calendar</div>
-          <h1 className="mt-2 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{cur.toLocaleString([], { month: "long", year: "numeric" })}</h1></div>
+          <h1 className="mt-3 text-[32px] font-light tracking-tight sm:text-[40px] md:text-[56px]">{cur.toLocaleString([], { month: "long", year: "numeric" })}</h1></div>
         <div className="flex gap-2">
           <button className="btn btn-ghost btn-sm" aria-label="Previous month" onClick={() => move(-1)}>&lt;</button>
           <button className="btn btn-ghost btn-sm" onClick={goToday}>Today</button>
