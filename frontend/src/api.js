@@ -1,33 +1,72 @@
 async function req(url, opts = {}) {
   const r = await fetch(url, { credentials: "same-origin", ...opts });
   let d = null;
-  try { d = await r.json(); } catch { /* empty body */ }
-  if (!r.ok) { const e = new Error(d?.error || "Something went wrong"); e.status = r.status; throw e; }
+  try {
+    d = await r.json();
+  } catch {
+    /* empty body */
+  }
+  if (!r.ok) {
+    const e = new Error(d?.error || "Something went wrong");
+    e.status = r.status;
+    throw e;
+  }
   return d;
 }
-const send = (method, body) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+const send = (method, body) => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
 export const api = {
   me: () => req("/api/me"),
+  refreshAccounts: () => req("/api/accounts/refresh", { method: "POST" }),
   login: (b) => req("/api/login", send("POST", b)),
   register: (b) => req("/api/register", send("POST", b)),
   logout: () => req("/api/logout", { method: "POST" }),
   posts: () => req("/api/posts"),
+  updatePost: (id, b) => req(`/api/posts/${id}`, send("PATCH", b)),
   del: (id) => req(`/api/posts/${id}`, { method: "DELETE" }),
   retry: (id) => req(`/api/posts/${id}/retry`, { method: "POST" }),
   disconnect: (p) => req(`/api/disconnect/${p}`, { method: "POST" }),
+  driveFiles: (q = "", pageToken = "") => {
+    const p = new URLSearchParams();
+    if (q) p.set("q", q);
+    if (pageToken) p.set("page_token", pageToken);
+    const qs = p.toString();
+    return req(`/api/drive/files${qs ? `?${qs}` : ""}`);
+  },
 };
-// XMLHttpRequest (not fetch) so we can show upload progress
-export function createPost(form, onProgress) {
+
+function sendForm(method, url, form, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open("POST", "/api/posts");
-    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.open(method, url);
+    x.withCredentials = true;
+    x.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+    };
     x.onload = () => {
       let d = {};
-      try { d = JSON.parse(x.responseText); } catch { /* ignore */ }
+      try {
+        d = JSON.parse(x.responseText);
+      } catch {
+        /* ignore */
+      }
       x.status < 300 ? resolve(d) : reject(new Error(d.error || "Upload failed"));
     };
     x.onerror = () => reject(new Error("Network error. Please try again."));
     x.send(form);
   });
+}
+
+// XMLHttpRequest (not fetch) so we can show upload progress
+export function createPost(form, onProgress) {
+  return sendForm("POST", "/api/posts", form, onProgress);
+}
+
+export function updatePostForm(id, form, onProgress) {
+  return sendForm("PATCH", `/api/posts/${id}`, form, onProgress);
 }

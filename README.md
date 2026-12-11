@@ -14,7 +14,7 @@ On Koyeb: builder = Dockerfile, port 8000, set the env variables from `.env.exam
 
 ## Setup notes
 - `MONGODB_URI`: Atlas must allow `0.0.0.0/0`; URL-encode special characters in the password.
-- Google: enable YouTube Data API v3, add test users, redirect URI `BASE_URL/google/callback`.
+- Google: enable YouTube Data API v3 and Google Drive API, add test users, redirect URI `BASE_URL/google/callback`.
   Test mode tokens expire after 7 days; unaudited projects may upload as private.
 - Facebook: Facebook Login, redirect URI `BASE_URL/facebook/callback`, testers under App roles.
   Works for Pages you admin, not personal profiles.

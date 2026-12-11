@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, ChevronLeft, ChevronRight, Loader2, Plus, RotateCw, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, RotateCw, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
 import { Badge, PageHead, Plats, VideoTile } from "../ui.jsx";
+import EditVideoModal from "../components/EditVideoModal.jsx";
 
 const DOT = {
   scheduled: "bg-warn",
@@ -25,6 +26,7 @@ export default function Calendar() {
   });
   const [sel, setSel] = useState(() => new Date());
   const [busyId, setBusyId] = useState(null);
+  const [editing, setEditing] = useState(null);
 
   const move = (n) => setCur(new Date(cur.getFullYear(), cur.getMonth() + n, 1));
   const goToday = () => {
@@ -212,10 +214,7 @@ export default function Calendar() {
                 {sel.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}
               </h2>
             </div>
-            <Link
-              to={`/new?date=${isoDay(sel)}`}
-              className="btn-ghost btn-sm shrink-0"
-            >
+            <Link to={`/new?date=${isoDay(sel)}`} className="btn-ghost btn-sm shrink-0">
               Add
             </Link>
           </div>
@@ -224,6 +223,7 @@ export default function Calendar() {
             {selectedPosts.length > 0 ? (
               selectedPosts.map((p) => {
                 const entries = Object.entries(p.results || {});
+                const canEdit = p.status === "scheduled" || p.status === "failed";
                 return (
                   <div key={p.id} className="group px-5 py-4">
                     <div className="flex items-start gap-3">
@@ -242,16 +242,28 @@ export default function Calendar() {
                       <Badge s={p.status} />
 
                       {p.status !== "posting" && (
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1">
                           {p.status === "failed" && (
                             <button
                               type="button"
-                              className="btn-secondary btn-sm"
+                              className="btn-secondary btn-sm mr-1"
                               disabled={busyId === p.id}
                               onClick={() => handleRetry(p)}
                             >
                               {busyId === p.id ? <Loader2 size={12} className="animate-spin" /> : <RotateCw size={12} />}
                               Retry
+                            </button>
+                          )}
+                          {canEdit && (
+                            <button
+                              type="button"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-subtle transition-colors hover:bg-elev hover:text-ink"
+                              disabled={busyId === p.id}
+                              onClick={() => setEditing(p)}
+                              aria-label={`Edit ${p.title}`}
+                              title="Edit scheduled video"
+                            >
+                              <Pencil size={13} />
                             </button>
                           )}
                           <button
@@ -260,6 +272,7 @@ export default function Calendar() {
                             disabled={busyId === p.id}
                             onClick={() => handleDelete(p)}
                             aria-label={`Delete ${p.title}`}
+                            title="Delete video"
                           >
                             <Trash2 size={13} />
                           </button>
@@ -309,6 +322,14 @@ export default function Calendar() {
           </div>
         </section>
       </div>
+
+      {editing && (
+        <EditVideoModal
+          post={editing}
+          onClose={() => setEditing(null)}
+          onSaved={loadPosts}
+        />
+      )}
     </>
   );
 }

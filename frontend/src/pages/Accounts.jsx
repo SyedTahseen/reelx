@@ -1,51 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowUpRight, CheckCircle2, HardDrive, Loader2, RefreshCw } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, PageHead, YT } from "../ui.jsx";
+import { Badge, FB, fmt, PageHead, YT } from "../ui.jsx";
 
-function AccountRow({ icon, name, sub, on, href, platform, label, onDisconnect, busy }) {
-  return (
-    <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
-      <div className="flex min-w-0 items-center gap-4">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-bg">
-          {icon}
-        </div>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-3">
-            <h2 className="text-sm font-medium text-ink">{name}</h2>
-            <Badge s={on ? "connected" : "disconnected"} />
-          </div>
-          <p className="mt-0.5 truncate text-xs text-mute">{sub}</p>
-        </div>
-      </div>
+function fmtNum(n) {
+  if (n === null || n === undefined) return "—";
+  return Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}
 
-      <div className="shrink-0">
-        {on ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => onDisconnect(platform, name)}
-            className="btn-ghost btn-sm w-full hover:border-bad/40 hover:text-bad sm:w-auto"
-          >
-            {busy && <Loader2 size={13} className="animate-spin" />}
-            Disconnect
-          </button>
-        ) : (
-          <a href={href} className="btn btn-sm w-full sm:w-auto">
-            {label}
-          </a>
-        )}
-      </div>
-    </div>
-  );
+function fmtExact(n) {
+  if (n === null || n === undefined) return "";
+  return Intl.NumberFormat().format(n);
 }
 
 export default function Accounts() {
-  const { user, setUser, toast, confirm } = useApp();
+  const { user, setUser, posts, toast, confirm } = useApp();
   const [params, setParams] = useSearchParams();
   const [busyPlatform, setBusyPlatform] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const autoRefreshed = useRef(false);
 
   const connectedMsg = params.get("connected");
   const errorMsg = params.get("error");
@@ -55,7 +30,31 @@ export default function Accounts() {
     else if (errorMsg) toast(errorMsg, "error");
   }, [connectedMsg, errorMsg, toast]);
 
+  // Auto-fetch channel details once if connected but not yet cached
+  useEffect(() => {
+    if (autoRefreshed.current) return;
+    const needsYt = user.youtube && user.yt_read && !user.yt_channel;
+    const needsFb = user.facebook && !user.fb_page;
+    if (needsYt || needsFb) {
+      autoRefreshed.current = true;
+      api.refreshAccounts().then(setUser).catch(() => {});
+    }
+  }, [user, setUser]);
+
   const clearBanner = () => setParams({}, { replace: true });
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const updated = await api.refreshAccounts();
+      setUser(updated);
+      toast("Channel information refreshed.");
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const handleDisconnect = async (platform, displayName) => {
     const ok = await confirm({
@@ -77,13 +76,31 @@ export default function Accounts() {
     }
   };
 
+  const yt = user.yt_channel;
+  const fb = user.fb_page;
+  const connectedCount = (user.youtube ? 1 : 0) + (user.facebook ? 1 : 0);
+  const scheduledCount = posts.filter((p) => p.status === "scheduled" || p.status === "posting").length;
+  const publishedCount = posts.filter((p) => p.status === "done").length;
+
   return (
-    <div className="max-w-3xl">
+    <div className="max-w-4xl">
       <PageHead
         eyebrow="Accounts"
-        title="Connected accounts"
-        sub="Connect your YouTube channel and Facebook Page once. Reelclock publishes automatically on your schedule."
-      />
+        title="Accounts & channels"
+        sub="Manage your Reelclock account, connected publishing channels, and Google Drive access."
+      >
+        {(user.youtube || user.facebook) && (
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={handleRefresh}
+            className="btn-secondary btn-sm"
+          >
+            <RefreshCw size={13} className={refreshing ? "animate-spin" : ""} />
+            {refreshing ? "Refreshing…" : "Refresh info"}
+          </button>
+        )}
+      </PageHead>
 
       {connectedMsg && (
         <div
@@ -115,39 +132,239 @@ export default function Accounts() {
         </div>
       )}
 
-      <section className="panel divide-y divide-line overflow-hidden">
-        <AccountRow
-          icon={<YT s={18} />}
-          name="YouTube"
-          sub={user.youtube ? "Channel authorized for scheduled uploads" : "Upload scheduled public videos to your YouTube channel"}
-          on={user.youtube}
-          href="/connect/google"
-          platform="youtube"
-          label="Connect YouTube"
-          onDisconnect={handleDisconnect}
-          busy={busyPlatform === "youtube"}
-        />
+      {/* Reelclock Account Summary Strip */}
+      <section className="panel mb-6 grid grid-cols-2 divide-y divide-line overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+        <div className="min-w-0 p-4 sm:p-5">
+          <div className="text-xs text-mute">Account</div>
+          <div className="mt-1.5 truncate text-sm font-medium text-ink">{user.username}</div>
+          {user.created_at && (
+            <div className="mt-0.5 truncate font-mono text-[11px] text-subtle">
+              Joined {fmt(user.created_at, { month: "short", year: "numeric" })}
+            </div>
+          )}
+        </div>
 
-        <AccountRow
-          icon={<FB s={20} />}
-          name="Facebook Page"
-          sub={
-            user.facebook
-              ? user.fb_page_name || "Page authorized for scheduled uploads"
-              : "Publish scheduled videos to a Facebook Page you administer"
-          }
-          on={user.facebook}
-          href="/connect/facebook"
-          platform="facebook"
-          label="Connect Facebook"
-          onDisconnect={handleDisconnect}
-          busy={busyPlatform === "facebook"}
-        />
+        <div className="min-w-0 border-l border-line p-4 sm:border-l-0 sm:p-5">
+          <div className="text-xs text-mute">Connected</div>
+          <div className="mt-1.5 font-mono text-xl font-medium text-ink">{connectedCount}/2</div>
+          <div className="mt-0.5 text-[11px] text-subtle">
+            {user.drive ? "Drive enabled" : "Drive not linked"}
+          </div>
+        </div>
+
+        <div className="min-w-0 p-4 sm:p-5">
+          <div className="text-xs text-mute">Scheduled</div>
+          <div className="mt-1.5 font-mono text-xl font-medium text-ink">{scheduledCount}</div>
+          <div className="mt-0.5 text-[11px] text-subtle">In queue</div>
+        </div>
+
+        <div className="min-w-0 border-l border-line p-4 sm:border-l-0 sm:p-5">
+          <div className="text-xs text-mute">Published</div>
+          <div className="mt-1.5 font-mono text-xl font-medium text-ink">{publishedCount}</div>
+          <div className="mt-0.5 text-[11px] text-subtle">All time</div>
+        </div>
       </section>
 
+      {/* Channel Panels */}
+      <div className="space-y-5">
+        {/* YouTube & Google Drive */}
+        <section className="panel overflow-hidden">
+          <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
+            <div className="flex min-w-0 items-center gap-4">
+              {user.youtube && yt?.avatar ? (
+                <img
+                  src={yt.avatar}
+                  alt={yt.title}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 shrink-0 rounded-full border border-line object-cover"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-line bg-bg">
+                  <YT s={18} />
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="truncate text-base font-medium text-ink">
+                    {user.youtube && yt?.title ? yt.title : "YouTube"}
+                  </h2>
+                  <Badge s={user.youtube ? "connected" : "disconnected"} />
+                </div>
+
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mute">
+                  {user.youtube ? (
+                    <>
+                      {yt?.handle && <span className="font-mono">{yt.handle}</span>}
+                      {yt?.url && (
+                        <a
+                          href={yt.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-accent hover:opacity-80"
+                        >
+                          Open channel <ArrowUpRight size={11} />
+                        </a>
+                      )}
+                      {!yt && <span>Channel authorized for uploads</span>}
+                    </>
+                  ) : (
+                    <span>Connect Google to publish to YouTube and import videos from Google Drive.</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {user.youtube ? (
+                <>
+                  {(!user.drive || !user.yt_read) && (
+                    <a href="/connect/google" className="btn btn-sm">
+                      Reconnect for Drive &amp; stats
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busyPlatform === "youtube"}
+                    onClick={() => handleDisconnect("youtube", "YouTube")}
+                    className="btn-ghost btn-sm hover:border-bad/40 hover:text-bad"
+                  >
+                    {busyPlatform === "youtube" && <Loader2 size={13} className="animate-spin" />}
+                    Disconnect
+                  </button>
+                </>
+              ) : (
+                <a href="/connect/google" className="btn btn-sm w-full sm:w-auto">
+                  Connect YouTube &amp; Drive
+                </a>
+              )}
+            </div>
+          </div>
+
+          {user.youtube && (
+            <div className="grid grid-cols-2 divide-y divide-line border-t border-line bg-bg/40 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="px-5 py-3.5">
+                <div className="text-[11px] text-mute">Subscribers</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(yt?.subscribers)}>
+                  {fmtNum(yt?.subscribers)}
+                </div>
+              </div>
+              <div className="border-l border-line px-5 py-3.5 sm:border-l-0">
+                <div className="text-[11px] text-mute">Videos</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(yt?.videos)}>
+                  {fmtNum(yt?.videos)}
+                </div>
+              </div>
+              <div className="px-5 py-3.5">
+                <div className="text-[11px] text-mute">Total views</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(yt?.views)}>
+                  {fmtNum(yt?.views)}
+                </div>
+              </div>
+              <div className="border-l border-line px-5 py-3.5 sm:border-l-0">
+                <div className="text-[11px] text-mute">Google Drive</div>
+                <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-ink">
+                  <HardDrive size={12} className={user.drive ? "text-ok" : "text-subtle"} />
+                  <span>{user.drive ? "Enabled" : "Reconnect needed"}</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* Facebook Page */}
+        <section className="panel overflow-hidden">
+          <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
+            <div className="flex min-w-0 items-center gap-4">
+              {user.facebook && fb?.avatar ? (
+                <img
+                  src={fb.avatar}
+                  alt={fb.name}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 shrink-0 rounded-full border border-line object-cover"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-line bg-bg">
+                  <FB s={20} />
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="truncate text-base font-medium text-ink">
+                    {user.facebook ? fb?.name || user.fb_page_name || "Facebook Page" : "Facebook Page"}
+                  </h2>
+                  <Badge s={user.facebook ? "connected" : "disconnected"} />
+                </div>
+
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mute">
+                  {user.facebook ? (
+                    <>
+                      {fb?.category && <span>{fb.category}</span>}
+                      {fb?.link && (
+                        <a
+                          href={fb.link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-accent hover:opacity-80"
+                        >
+                          Open Page <ArrowUpRight size={11} />
+                        </a>
+                      )}
+                      {!fb && <span>Page authorized for uploads</span>}
+                    </>
+                  ) : (
+                    <span>Publish scheduled videos to a Facebook Page you administer.</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {user.facebook ? (
+                <button
+                  type="button"
+                  disabled={busyPlatform === "facebook"}
+                  onClick={() => handleDisconnect("facebook", "Facebook Page")}
+                  className="btn-ghost btn-sm hover:border-bad/40 hover:text-bad"
+                >
+                  {busyPlatform === "facebook" && <Loader2 size={13} className="animate-spin" />}
+                  Disconnect
+                </button>
+              ) : (
+                <a href="/connect/facebook" className="btn btn-sm w-full sm:w-auto">
+                  Connect Facebook
+                </a>
+              )}
+            </div>
+          </div>
+
+          {user.facebook && (
+            <div className="grid grid-cols-2 divide-y divide-line border-t border-line bg-bg/40 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div className="px-5 py-3.5">
+                <div className="text-[11px] text-mute">Followers</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(fb?.followers)}>
+                  {fmtNum(fb?.followers)}
+                </div>
+              </div>
+              <div className="border-l border-line px-5 py-3.5 sm:border-l-0">
+                <div className="text-[11px] text-mute">Page likes</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(fb?.likes)}>
+                  {fmtNum(fb?.likes)}
+                </div>
+              </div>
+              <div className="col-span-2 px-5 py-3.5 sm:col-span-1">
+                <div className="text-[11px] text-mute">Page ID</div>
+                <div className="mt-1 truncate font-mono text-xs text-ink/85">{fb?.id || "—"}</div>
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+
       <p className="mt-4 text-xs leading-relaxed text-subtle">
-        Requires a YouTube channel and admin access to a Facebook Page. Personal Facebook profiles are
-        not supported.
+        Requires a YouTube channel (with YouTube Data API v3 and Google Drive API enabled in your Google
+        Cloud project) and admin access to a Facebook Page. Personal Facebook profiles are not supported.
       </p>
     </div>
   );

@@ -1,14 +1,20 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Loader2, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
+import { ArrowUpRight, HardDrive, Loader2, Pencil, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
 import { Badge, FB, fmt, PageHead, Plats, relTime, VideoTile, YT } from "../ui.jsx";
+import EditVideoModal from "../components/EditVideoModal.jsx";
 
 const ACTIVE = ["scheduled", "posting"];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-function QueueRow({ p, reload }) {
+function fmtCompact(n) {
+  if (n === null || n === undefined) return "—";
+  return Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}
+
+function QueueRow({ p, reload, onEdit }) {
   const { toast, confirm } = useApp();
   const [busy, setBusy] = useState(null);
 
@@ -46,6 +52,7 @@ function QueueRow({ p, reload }) {
   };
 
   const isUpcoming = ACTIVE.includes(p.status);
+  const canEdit = p.status === "scheduled" || p.status === "failed";
   const resultEntries = Object.entries(p.results || {});
 
   return (
@@ -66,6 +73,14 @@ function QueueRow({ p, reload }) {
             )}
             <span className="text-subtle">·</span>
             <Plats p={p.platforms} />
+            {p.source === "drive" && (
+              <>
+                <span className="text-subtle">·</span>
+                <span className="inline-flex items-center gap-1 text-[11px] text-subtle">
+                  <HardDrive size={11} /> Drive
+                </span>
+              </>
+            )}
           </div>
 
           {resultEntries.some(([, v]) => v.ok && v.link) && (
@@ -101,16 +116,28 @@ function QueueRow({ p, reload }) {
         <Badge s={p.status} />
 
         {p.status !== "posting" && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {p.status === "failed" && (
               <button
                 type="button"
-                className="btn-secondary btn-sm"
+                className="btn-secondary btn-sm mr-1"
                 disabled={busy !== null}
                 onClick={handleRetry}
               >
                 {busy === "retry" ? <Loader2 size={12} className="animate-spin" /> : <RotateCw size={12} />}
                 Retry
+              </button>
+            )}
+            {canEdit && (
+              <button
+                type="button"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-subtle transition-colors hover:bg-elev hover:text-ink disabled:opacity-50"
+                disabled={busy !== null}
+                onClick={() => onEdit(p)}
+                aria-label={`Edit ${p.title}`}
+                title="Edit scheduled video"
+              >
+                <Pencil size={14} />
               </button>
             )}
             <button
@@ -134,6 +161,7 @@ export default function Dashboard() {
   const { user, posts, loadPosts } = useApp();
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
+  const [editing, setEditing] = useState(null);
 
   const act = useMemo(
     () => posts.filter((p) => ACTIVE.includes(p.status)).sort((a, b) => a.publish_at.localeCompare(b.publish_at)),
@@ -187,6 +215,8 @@ export default function Dashboard() {
   }, [posts]);
 
   const noAccounts = !user.youtube && !user.facebook;
+  const yt = user.yt_channel;
+  const fb = user.fb_page;
 
   const tabs = [
     { id: "all", label: "All", count: posts.length },
@@ -333,12 +363,14 @@ export default function Dashboard() {
 
           <div key={filter} className="animate-fadeIn">
             {visiblePosts.length > 0 ? (
-              visiblePosts.map((p) => <QueueRow key={p.id} p={p} reload={loadPosts} />)
+              visiblePosts.map((p) => (
+                <QueueRow key={p.id} p={p} reload={loadPosts} onEdit={setEditing} />
+              ))
             ) : posts.length === 0 ? (
               <div className="px-6 py-14 text-center">
                 <p className="text-sm font-medium text-ink">No videos scheduled</p>
                 <p className="mt-1 text-xs text-mute">
-                  Upload a video to start your publishing schedule.
+                  Upload a video or import from Google Drive to start your publishing schedule.
                 </p>
                 <Link to="/new" className="btn btn-sm mt-5">
                   Schedule video
@@ -364,47 +396,92 @@ export default function Dashboard() {
 
         {/* Right Compact Panels */}
         <div className="grid min-w-0 gap-6">
-          {/* Channels */}
+          {/* Channels with real info */}
           <section className="panel min-w-0 overflow-hidden">
             <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-              <h2 className="text-[13px] font-medium text-ink">Accounts</h2>
+              <h2 className="text-[13px] font-medium text-ink">Channels</h2>
               <Link to="/accounts" className="text-xs font-medium text-mute transition-colors hover:text-ink">
-                Manage
+                Details
               </Link>
             </div>
 
             <div className="divide-y divide-line">
-              {[
-                {
-                  name: "YouTube",
-                  icon: <YT s={16} />,
-                  on: user.youtube,
-                  sub: user.youtube ? "Connected" : "Not connected",
-                  href: "/connect/google",
-                },
-                {
-                  name: "Facebook Page",
-                  icon: <FB s={18} />,
-                  on: user.facebook,
-                  sub: user.facebook ? user.fb_page_name || "Connected" : "Not connected",
-                  href: "/connect/facebook",
-                },
-              ].map((ch) => (
-                <div key={ch.name} className="flex items-center gap-3 px-5 py-3.5">
-                  <span className="shrink-0">{ch.icon}</span>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-medium text-ink">{ch.name}</div>
-                    <div className="truncate text-xs text-mute">{ch.sub}</div>
+              {/* YouTube Row */}
+              <div className="flex items-center gap-3 px-5 py-3.5">
+                {user.youtube && yt?.avatar ? (
+                  <img
+                    src={yt.avatar}
+                    alt={yt.title}
+                    referrerPolicy="no-referrer"
+                    className="h-8 w-8 shrink-0 rounded-full border border-line object-cover"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-bg">
+                    <YT s={13} />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-ink">
+                    {user.youtube ? yt?.title || "YouTube" : "YouTube"}
                   </div>
-                  {ch.on ? (
-                    <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
-                  ) : (
-                    <a href={ch.href} className="btn-ghost btn-sm shrink-0">
-                      Connect
-                    </a>
-                  )}
+                  <div className="truncate text-xs text-mute">
+                    {user.youtube
+                      ? [
+                          yt?.handle,
+                          yt?.subscribers != null ? `${fmtCompact(yt.subscribers)} subs` : null,
+                          user.drive ? "Drive ready" : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "Channel connected"
+                      : "Not connected"}
+                  </div>
                 </div>
-              ))}
+                {user.youtube ? (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
+                ) : (
+                  <a href="/connect/google" className="btn-ghost btn-sm shrink-0">
+                    Connect
+                  </a>
+                )}
+              </div>
+
+              {/* Facebook Row */}
+              <div className="flex items-center gap-3 px-5 py-3.5">
+                {user.facebook && fb?.avatar ? (
+                  <img
+                    src={fb.avatar}
+                    alt={fb.name}
+                    referrerPolicy="no-referrer"
+                    className="h-8 w-8 shrink-0 rounded-full border border-line object-cover"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-bg">
+                    <FB s={15} />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-ink">
+                    {user.facebook ? fb?.name || user.fb_page_name || "Facebook Page" : "Facebook Page"}
+                  </div>
+                  <div className="truncate text-xs text-mute">
+                    {user.facebook
+                      ? [
+                          fb?.category,
+                          fb?.followers != null ? `${fmtCompact(fb.followers)} followers` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "Page connected"
+                      : "Not connected"}
+                  </div>
+                </div>
+                {user.facebook ? (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
+                ) : (
+                  <a href="/connect/facebook" className="btn-ghost btn-sm shrink-0">
+                    Connect
+                  </a>
+                )}
+              </div>
             </div>
           </section>
 
@@ -457,6 +534,14 @@ export default function Dashboard() {
           </section>
         </div>
       </div>
+
+      {editing && (
+        <EditVideoModal
+          post={editing}
+          onClose={() => setEditing(null)}
+          onSaved={loadPosts}
+        />
+      )}
     </>
   );
 }

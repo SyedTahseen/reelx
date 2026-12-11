@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertCircle, Check, FileVideo, Loader2, Trash2, Upload } from "lucide-react";
+import { AlertCircle, Check, FileVideo, HardDrive, Loader2, Trash2, Upload } from "lucide-react";
 import { createPost } from "../api.js";
 import { useApp } from "../ctx.js";
 import { FB, PageHead, Play, YT } from "../ui.jsx";
+import DrivePicker from "../components/DrivePicker.jsx";
 
 const p2 = (n) => String(n).padStart(2, "0");
 const ALLOWED_EXT = [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"];
@@ -74,7 +75,9 @@ export default function NewVideo() {
     date: initialDate.date,
     time: initialDate.time,
   });
+  const [sourceMode, setSourceMode] = useState("upload"); // "upload" | "drive"
   const [file, setFile] = useState(null);
+  const [driveFile, setDriveFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [duration, setDuration] = useState(null);
   const [dragOver, setDragOver] = useState(false);
@@ -83,6 +86,7 @@ export default function NewVideo() {
     facebook: Boolean(!user.youtube && user.facebook),
   });
   const [pct, setPct] = useState(null);
+  const [importingDrive, setImportingDrive] = useState(false);
   const [err, setErr] = useState("");
 
   useEffect(() => {
@@ -101,7 +105,7 @@ export default function NewVideo() {
 
   const when = new Date(`${f.date}T${f.time}`);
   const valid = !Number.isNaN(when.getTime());
-  const busy = pct !== null;
+  const busy = pct !== null || importingDrive;
 
   const acceptFile = (v) => {
     if (!v) return;
@@ -115,6 +119,14 @@ export default function NewVideo() {
     setFile(v);
     if (!f.title.trim()) {
       setF((prev) => ({ ...prev, title: v.name.replace(/\.[^.]+$/, "").slice(0, 100) }));
+    }
+  };
+
+  const handleDriveSelect = (item) => {
+    setDriveFile(item);
+    setErr("");
+    if (item && !item.isLink && !f.title.trim()) {
+      setF((prev) => ({ ...prev, title: item.name.replace(/\.[^.]+$/, "").slice(0, 100) }));
     }
   };
 
@@ -136,35 +148,44 @@ export default function NewVideo() {
     e.preventDefault();
     setErr("");
     const platforms = Object.keys(pl).filter((k) => pl[k]);
-    if (!file) return setErr("Choose a video file to upload.");
+    if (sourceMode === "upload" && !file) return setErr("Choose a video file to upload.");
+    if (sourceMode === "drive" && !driveFile) return setErr("Select a video from Google Drive.");
     if (!f.title.trim()) return setErr("Add a title for your video.");
     if (!platforms.length) return setErr("Pick at least one destination platform.");
     if (!valid) return setErr("Pick a valid publish date and time.");
 
     const fd = new FormData();
-    fd.append("video", file);
+    if (sourceMode === "upload") {
+      fd.append("video", file);
+    } else {
+      fd.append("drive_file_id", driveFile.id);
+    }
     fd.append("title", f.title.trim());
     fd.append("description", f.description);
     platforms.forEach((p) => fd.append("platforms", p));
     fd.append("publish_at_utc", when.toISOString());
 
-    setPct(0);
+    if (sourceMode === "upload") setPct(0);
+    else setImportingDrive(true);
+
     try {
-      await createPost(fd, setPct);
+      await createPost(fd, sourceMode === "upload" ? setPct : null);
       await loadPosts();
       toast(`Scheduled "${f.title.trim()}".`);
       nav("/");
     } catch (x) {
       setErr(x.message);
       setPct(null);
+      setImportingDrive(false);
     }
   };
 
   const fileSizeMb = file ? file.size / 1048576 : 0;
-  const uploadedMb = busy && file ? fileSizeMb * pct : 0;
+  const uploadedMb = pct !== null && file ? fileSizeMb * pct : 0;
   const fileExt = file ? file.name.split(".").pop()?.toUpperCase() : "";
   const selectedPlatforms = Object.keys(pl).filter((k) => pl[k]);
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const activeDuration = sourceMode === "upload" ? duration : driveFile?.duration_sec || null;
 
   return (
     <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12 lg:gap-12">
@@ -173,21 +194,21 @@ export default function NewVideo() {
         <PageHead
           eyebrow="New video"
           title="Schedule a video"
-          sub="Upload your file, pick the destinations, and set when it should go live."
+          sub="Upload a local file or import directly from Google Drive, then choose when it goes live."
         />
       </div>
 
-      {/* Left Preview & Summary (stacks below form on mobile) */}
+      {/* Left Preview & Summary */}
       <div className="order-3 min-w-0 space-y-4 lg:col-span-5 lg:col-start-1 lg:row-start-2">
         <section className="panel p-5">
           <div className="mb-3 flex items-center justify-between">
             <span className="eyebrow">Preview</span>
-            {duration && (
-              <span className="font-mono text-[11px] text-mute">{formatDuration(duration)}</span>
+            {activeDuration && (
+              <span className="font-mono text-[11px] text-mute">{formatDuration(activeDuration)}</span>
             )}
           </div>
 
-          {previewUrl ? (
+          {sourceMode === "upload" && previewUrl ? (
             <div className="overflow-hidden rounded-lg border border-line bg-black">
               <video
                 src={previewUrl}
@@ -196,11 +217,32 @@ export default function NewVideo() {
                 className="aspect-video w-full object-contain"
               />
             </div>
+          ) : sourceMode === "drive" && driveFile?.thumbnail ? (
+            <div className="relative overflow-hidden rounded-lg border border-line bg-black">
+              <img
+                src={driveFile.thumbnail}
+                alt={driveFile.name}
+                referrerPolicy="no-referrer"
+                className="aspect-video w-full object-cover"
+              />
+              <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] text-white">
+                <HardDrive size={11} /> Google Drive
+              </span>
+            </div>
           ) : (
             <div className="grid aspect-video w-full place-items-center rounded-lg border border-line bg-[#16181e] text-subtle">
               <div className="flex flex-col items-center gap-2">
-                <Play size={18} />
-                <span className="text-xs">No file selected</span>
+                {sourceMode === "drive" && driveFile ? (
+                  <>
+                    <HardDrive size={18} className="text-ink" />
+                    <span className="max-w-[220px] truncate text-xs text-mute">{driveFile.name}</span>
+                  </>
+                ) : (
+                  <>
+                    <Play size={18} />
+                    <span className="text-xs">No video selected</span>
+                  </>
+                )}
               </div>
             </div>
           )}
@@ -261,67 +303,112 @@ export default function NewVideo() {
             onSubmit={submit}
             className="light-card relative z-10 mx-auto w-full rounded-2xl bg-white p-5 shadow-[0_24px_60px_-15px_rgba(0,0,0,0.45)] sm:p-7 md:p-8"
           >
-            {/* Video File */}
+            {/* Video Source Toggle */}
             <div>
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1">
-                <span className="lbl mb-0">Video file*</span>
-                <span className="font-mono text-[11px] text-[#666c78]">MP4, MOV, MKV, WEBM · 4 GB max</span>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="lbl mb-0">Video source*</span>
+                <div className="inline-flex rounded-lg border border-[#d7dbe3] bg-[#f4f5f8] p-0.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setSourceMode("upload");
+                      setErr("");
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      sourceMode === "upload"
+                        ? "bg-white text-[#0f1014] shadow-sm"
+                        : "text-[#666c78] hover:text-[#0f1014]"
+                    }`}
+                  >
+                    <Upload size={12} />
+                    Upload file
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setSourceMode("drive");
+                      setErr("");
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      sourceMode === "drive"
+                        ? "bg-white text-[#0f1014] shadow-sm"
+                        : "text-[#666c78] hover:text-[#0f1014]"
+                    }`}
+                  >
+                    <HardDrive size={12} />
+                    Google Drive
+                  </button>
+                </div>
               </div>
 
-              {!file ? (
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (!busy) setDragOver(true);
-                  }}
-                  onDragLeave={() => setDragOver(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragOver(false);
-                    if (!busy && e.dataTransfer.files?.[0]) acceptFile(e.dataTransfer.files[0]);
-                  }}
-                  className={`relative flex flex-col items-center justify-center rounded-lg border border-dashed px-4 py-7 text-center transition-colors duration-150 ${
-                    dragOver
-                      ? "border-[#0f1014] bg-[#f3f5f8]"
-                      : "border-[#cbd2dd] bg-[#f9fafb] hover:border-[#666c78]"
-                  }`}
-                >
-                  <input
-                    type="file"
-                    accept="video/*"
-                    aria-label="Video file"
-                    disabled={busy}
-                    onChange={(e) => acceptFile(e.target.files?.[0])}
-                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-                  />
-                  <Upload size={18} className="text-[#4b5563]" />
-                  <p className="mt-2.5 text-[13px] font-medium text-[#0f1014]">
-                    {dragOver ? "Release to attach file" : "Drop your video here, or browse"}
-                  </p>
-                </div>
-              ) : (
-                <div className="flex items-center gap-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">
-                  <FileVideo size={18} className="shrink-0 text-[#0f1014]" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-medium text-[#0f1014]">{file.name}</div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#666c78]">
-                      <span>{fileExt}</span>
-                      <span>·</span>
-                      <span>{fileSizeMb.toFixed(1)} MB</span>
-                      {duration && <span>· {formatDuration(duration)}</span>}
-                    </div>
+              {sourceMode === "upload" ? (
+                !file ? (
+                  <div
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (!busy) setDragOver(true);
+                    }}
+                    onDragLeave={() => setDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setDragOver(false);
+                      if (!busy && e.dataTransfer.files?.[0]) acceptFile(e.dataTransfer.files[0]);
+                    }}
+                    className={`relative flex flex-col items-center justify-center rounded-lg border border-dashed px-4 py-7 text-center transition-colors duration-150 ${
+                      dragOver
+                        ? "border-[#0f1014] bg-[#f3f5f8]"
+                        : "border-[#cbd2dd] bg-[#f9fafb] hover:border-[#666c78]"
+                    }`}
+                  >
+                    <input
+                      type="file"
+                      accept="video/*"
+                      aria-label="Video file"
+                      disabled={busy}
+                      onChange={(e) => acceptFile(e.target.files?.[0])}
+                      className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                    />
+                    <Upload size={18} className="text-[#4b5563]" />
+                    <p className="mt-2.5 text-[13px] font-medium text-[#0f1014]">
+                      {dragOver ? "Release to attach file" : "Drop your video here, or browse"}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-[#666c78]">
+                      MP4, MOV, MKV, WEBM · 4 GB max
+                    </p>
                   </div>
-                  {!busy && (
-                    <button
-                      type="button"
-                      onClick={() => setFile(null)}
-                      aria-label="Remove video"
-                      className="rounded p-1.5 text-[#666c78] transition-colors hover:bg-red-50 hover:text-red-600"
-                    >
-                      <Trash2 size={15} />
-                    </button>
-                  )}
-                </div>
+                ) : (
+                  <div className="flex items-center gap-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">
+                    <FileVideo size={18} className="shrink-0 text-[#0f1014]" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] font-medium text-[#0f1014]">{file.name}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-[#666c78]">
+                        <span>{fileExt}</span>
+                        <span>·</span>
+                        <span>{fileSizeMb.toFixed(1)} MB</span>
+                        {duration && <span>· {formatDuration(duration)}</span>}
+                      </div>
+                    </div>
+                    {!busy && (
+                      <button
+                        type="button"
+                        onClick={() => setFile(null)}
+                        aria-label="Remove video"
+                        className="rounded p-1.5 text-[#666c78] transition-colors hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    )}
+                  </div>
+                )
+              ) : (
+                <DrivePicker
+                  selected={driveFile}
+                  onSelect={handleDriveSelect}
+                  disabled={busy}
+                  light
+                />
               )}
             </div>
 
@@ -376,7 +463,7 @@ export default function NewVideo() {
                 <PlatformToggle
                   k="youtube"
                   label="YouTube"
-                  sub={user.youtube ? "Connected" : "Not connected"}
+                  sub={user.youtube ? user.yt_channel?.title || "Connected" : "Not connected"}
                   icon={<YT s={15} />}
                   on={user.youtube}
                   selected={pl.youtube}
@@ -462,7 +549,7 @@ export default function NewVideo() {
               </div>
             )}
 
-            {busy && (
+            {pct !== null && (
               <div className="mt-5 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3.5">
                 <div className="flex items-center justify-between text-xs font-medium text-[#0f1014]">
                   <span className="flex items-center gap-2">
@@ -488,8 +575,20 @@ export default function NewVideo() {
               </div>
             )}
 
+            {importingDrive && (
+              <div className="mt-5 flex items-center gap-2.5 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] px-3.5 py-3 text-xs font-medium text-[#0f1014]">
+                <Loader2 size={14} className="animate-spin" />
+                <span>Importing video from Google Drive and scheduling…</span>
+              </div>
+            )}
+
             <button className="btn mt-6 w-full py-2.5" disabled={busy}>
-              {busy ? (
+              {importingDrive ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  Importing from Drive…
+                </>
+              ) : pct !== null ? (
                 <>
                   <Loader2 size={15} className="animate-spin" />
                   Uploading {Math.round(pct * 100)}%…
