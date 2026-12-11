@@ -1,0 +1,18 @@
+{% extends "app.html" %}{% block title %}Calendar · Reelclock{% endblock %}
+{% block body %}
+<div class="row head"><h1 id="m">Calendar</h1><div class="acts"><button class="btn ghost sm" id="prev" aria-label="Previous month">&lt;</button><button class="btn ghost sm" id="today">Today</button><button class="btn ghost sm" id="next" aria-label="Next month">&gt;</button></div></div>
+<div class="cal" id="cal"></div>
+<script type="application/json" id="posts">{{ posts_json|tojson }}</script>
+{% endblock %}
+{% block scripts %}<script>
+const P=JSON.parse(document.getElementById("posts").textContent).map(p=>({...p,d:new Date(p.publish_at+"Z")}));
+let cur=new Date();cur.setDate(1);
+function esc(s){return s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))}
+function draw(){
+  document.getElementById("m").textContent=cur.toLocaleString([],{month:"long",year:"numeric"});
+  const start=new Date(cur.getFullYear(),cur.getMonth(),1-((cur.getDay()+6)%7)),td=new Date();let h="MonTueWedThuFriSatSun".match(/.{3}/g).map(d=>`<div class="dow">${d}</div>`).join("");
+  for(let i=0;i<42;i++){const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i),ev=P.filter(p=>p.d.toDateString()==d.toDateString()).sort((a,b)=>a.d-b.d);
+    h+=`<div class="${d.getMonth()!=cur.getMonth()?"dim":""} ${d.toDateString()==td.toDateString()?"now":""}"><b>${d.getDate()}</b>`+ev.slice(0,3).map(p=>`<span class="pill ${p.status}" title="${esc(p.title)}">${p.d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})} ${esc(p.title)}</span>`).join("")+(ev.length>3?`<span class="mute">+${ev.length-3} more</span>`:"")+`</div>`;}
+  document.getElementById("cal").innerHTML=h;}
+prev.onclick=()=>{cur.setMonth(cur.getMonth()-1);draw()};next.onclick=()=>{cur.setMonth(cur.getMonth()+1);draw()};today.onclick=()=>{cur=new Date();cur.setDate(1);draw()};draw();
+</script>{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% from "_ui.html" import logo %}
+{% block page %}
+<div class="shell">
+<aside><div class="brand">{{ logo() }} Reelclock</div>
+<nav>{% for ep,label,url in [("index","Schedule","/"),("calendar","Calendar","/calendar"),("accounts","Accounts","/accounts")] %}
+<a href="{{ url }}" class="{{ 'on' if request.endpoint==ep or (ep=='index' and request.endpoint=='new_post') }}">{{ label }}</a>{% endfor %}</nav>
+<div class="me"><span class="av">{{ (u.username or "?")[0]|upper }}</span><div>{{ u.username }}<small><a href="/logout">Log out</a></small></div></div></aside>
+<main class="content">
+{% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}
+{% block body %}{% endblock %}
+</main></div>
+<script>document.querySelectorAll("time[data-utc]").forEach(t=>t.textContent=new Date(t.dataset.utc).toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}));</script>
+{% block scripts %}{% endblock %}
+{% endblock %}

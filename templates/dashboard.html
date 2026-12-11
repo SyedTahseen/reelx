@@ -1,41 +1,34 @@
-{% extends "base.html" %}{% block body %}
-<section><h2>Connected accounts</h2>
-<div class="row"><span>YouTube: {% if u.google_token %}<b class="done">connected</b>{% else %}not connected{% endif %}</span>
-{% if u.google_token %}<form method="post" action="/disconnect/youtube"><button class="btn ghost sm">Disconnect</button></form>
-{% else %}<a class="btn sm" href="/connect/google">Connect YouTube</a>{% endif %}</div>
-<div class="row" style="margin-top:10px"><span>Facebook Page: {% if u.fb_page_token %}<b class="done">{{ u.fb_page_name }}</b>{% else %}not connected{% endif %}</span>
-{% if u.fb_page_token %}<form method="post" action="/disconnect/facebook"><button class="btn ghost sm">Disconnect</button></form>
-{% else %}<a class="btn sm" href="/connect/facebook">Connect Facebook</a>{% endif %}</div>
-</section>
-
-<section><h2>Schedule a video</h2>
-<form id="f" method="post" action="/new" enctype="multipart/form-data">
-<label>Video file</label><input type="file" name="video" accept="video/*" required>
-<label>Title</label><input name="title" maxlength="100" required>
-<label>Description</label><textarea name="description" rows="3"></textarea>
-<label>Post to</label>
-<div class="checks"><label><input type="checkbox" name="platforms" value="youtube" checked> YouTube</label>
-<label><input type="checkbox" name="platforms" value="facebook"> Facebook Page</label></div>
-<label>Publish at (your local time)</label><input type="datetime-local" id="when" required>
-<input type="hidden" name="publish_at_utc" id="utc">
-<p><button class="btn" id="go">Schedule video</button> <span class="mute" id="msg"></span></p>
-</form></section>
-
-<section><h2>Your schedule</h2>
+{% extends "app.html" %}{% from "_ui.html" import yt, fb, play, plats %}{% block title %}Schedule · Reelclock{% endblock %}
+{% block body %}
+<div class="row head"><div><h1 id="hi">Welcome</h1><div class="mute">Here's what's going out next.</div></div><a class="btn" href="/new">+ New video</a></div>
+<div class="stats">
+<div class="card stat"><b style="color:var(--warn)">{{ stats.scheduled }}</b><span>Scheduled</span></div>
+<div class="card stat"><b style="color:var(--ok)">{{ stats.done }}</b><span>Posted</span></div>
+<div class="card stat"><b style="color:var(--bad)">{{ stats.failed }}</b><span>Needs attention</span></div></div>
+<div class="cols">
+<section class="card"><div class="row"><h2>Upcoming</h2><a href="/calendar"><b>View calendar</b></a></div>
 {% for p in posts %}{% set res = p.results|from_json %}
-<div class="post"><div class="row"><div><b>{{ p.title }}</b><br>
-<span class="mute">{{ p.platforms.replace(",", " + ") }} · <time data-utc="{{ p.publish_at }}Z">{{ p.publish_at }} UTC</time></span></div>
-<div class="row"><span class="tag {{ p.status }}">{{ p.status }}</span>
+<div class="item"><div class="thumb t{{ p.id % 5 }}">{{ play() }}</div>
+<div class="info"><b>{{ p.title }}</b><span class="mute"><time data-utc="{{ p.publish_at }}Z">{{ p.publish_at }} UTC</time></span><div>{{ plats(p.platforms) }}</div>
+{% for k,v in res.items() %}{% if v.ok %}<a class="mute" href="{{ v.link }}" target="_blank" rel="noopener">{{ k }}: view post</a><br>{% else %}<span class="err">{{ k }}: {{ v.error }}</span><br>{% endif %}{% endfor %}</div>
+<div class="acts"><span class="badge {{ p.status }}">{{ p.status }}</span>
 {% if p.status=="failed" %}<form method="post" action="/retry/{{ p.id }}"><button class="btn sm">Retry</button></form>{% endif %}
-{% if p.status!="posting" %}<form method="post" action="/delete/{{ p.id }}" onsubmit="return confirm('Delete this scheduled video?')"><button class="btn ghost sm">Delete</button></form>{% endif %}</div></div>
-{% for k,v in res.items() %}<div class="mute">{{ k }}: {% if v.ok %}<a href="{{ v.link }}" target="_blank" rel="noopener">posted</a>{% else %}<span class="failed">{{ v.error }}</span>{% endif %}</div>{% endfor %}
-</div>
-{% else %}<p class="mute">Nothing scheduled yet. Upload a video above to get started.</p>{% endfor %}
+{% if p.status!="posting" %}<form method="post" action="/delete/{{ p.id }}" onsubmit="return confirm('Delete this video?')"><button class="btn ghost sm">Delete</button></form>{% endif %}</div></div>
+{% else %}<p class="mute" style="padding:28px 0;text-align:center">Nothing scheduled yet.<br><a href="/new"><b>Schedule your first video</b></a></p>{% endfor %}
 </section>
-<script>
-document.querySelectorAll("time").forEach(t=>t.textContent=new Date(t.dataset.utc).toLocaleString([], {dateStyle:"medium",timeStyle:"short"}));
-const w=document.getElementById("when"),n=new Date();n.setMinutes(n.getMinutes()-n.getTimezoneOffset()+5);w.min=w.value=n.toISOString().slice(0,16);
-document.getElementById("f").addEventListener("submit",e=>{
-  document.getElementById("utc").value=new Date(w.value).toISOString();
-  document.getElementById("go").disabled=true;document.getElementById("msg").textContent="Uploading, please keep this page open…";});
+<div class="side">
+<section class="card"><h2>Connected accounts</h2>
+<div class="acct">{{ yt(20) }}<div class="info"><b>YouTube</b></div>{% if u.google_token %}<span class="badge connected">connected</span>{% else %}<a class="btn sm" href="/connect/google">Connect</a>{% endif %}</div>
+<div class="acct">{{ fb(24) }}<div class="info"><b>Facebook Page</b><div class="mute">{{ u.fb_page_name or "" }}</div></div>{% if u.fb_page_token %}<span class="badge connected">connected</span>{% else %}<a class="btn sm" href="/connect/facebook">Connect</a>{% endif %}</div>
+<a href="/accounts"><b>Manage accounts</b></a></section>
+<section class="card week"><h2 style="color:var(--accent)">This week</h2><div class="bars" id="bars"></div></section>
+</div></div>
+<script type="application/json" id="posts">{{ posts_json|tojson }}</script>
+{% endblock %}
+{% block scripts %}<script>
+const h=new Date().getHours();document.getElementById("hi").textContent=(h<12?"Good morning":h<18?"Good afternoon":"Good evening")+", {{ u.username|capitalize }}";
+const P=JSON.parse(document.getElementById("posts").textContent),now=new Date(),mon=new Date(now.getFullYear(),now.getMonth(),now.getDate()-((now.getDay()+6)%7)),cnt=[0,0,0,0,0,0,0];
+P.forEach(p=>{const d=new Date(p.publish_at+"Z"),i=Math.floor((new Date(d.getFullYear(),d.getMonth(),d.getDate())-mon)/864e5);if(i>=0&&i<7)cnt[i]++;});
+const mx=Math.max(1,...cnt),t=(now.getDay()+6)%7;
+document.getElementById("bars").innerHTML=cnt.map((n,i)=>`<div class="${i==t?"today":""}"><i style="height:${Math.round(n/mx*80)+6}px" title="${n} video(s)"></i>${"MTWTFSS"[i]}</div>`).join("");
 </script>{% endblock %}

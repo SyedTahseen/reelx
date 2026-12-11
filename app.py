@@ -118,40 +118,64 @@ def logout():
 
 
 # ---------- dashboard & posts ----------
+def post_dicts(rows):
+    return [{"id": r["id"], "title": r["title"], "platforms": r["platforms"],
+             "publish_at": r["publish_at"], "status": r["status"]} for r in rows]
+
 @app.route("/")
 @login_required
 def index():
-    posts = db().execute("SELECT * FROM posts WHERE user_id=? ORDER BY publish_at DESC",
-                         (session["uid"],)).fetchall()
-    return render_template("dashboard.html", u=me(), posts=posts)
+    rows = db().execute("SELECT * FROM posts WHERE user_id=?", (session["uid"],)).fetchall()
+    active = sorted([r for r in rows if r["status"] in ("scheduled", "posting")], key=lambda r: r["publish_at"])
+    past = sorted([r for r in rows if r["status"] not in ("scheduled", "posting")],
+                  key=lambda r: r["publish_at"], reverse=True)
+    stats = {"scheduled": len(active), "done": sum(r["status"] == "done" for r in rows),
+             "failed": sum(r["status"] == "failed" for r in rows)}
+    return render_template("dashboard.html", u=me(), posts=(active + past)[:8], stats=stats,
+                           posts_json=post_dicts(rows))
 
-@app.post("/new")
+@app.route("/accounts")
+@login_required
+def accounts():
+    return render_template("accounts.html", u=me())
+
+@app.route("/calendar")
+@login_required
+def calendar():
+    rows = db().execute("SELECT * FROM posts WHERE user_id=?", (session["uid"],)).fetchall()
+    return render_template("calendar.html", posts_json=post_dicts(rows))
+
+@app.route("/new", methods=["GET", "POST"])
 @login_required
 def new_post():
-    u, f = me(), request.files.get("video")
+    u = me()
+    if request.method == "GET":
+        return render_template("new.html", u=u)
+    back = redirect(url_for("new_post"))
+    f = request.files.get("video")
     plats = request.form.getlist("platforms")
     title = request.form["title"].strip()
     try:
         when = dt.datetime.fromisoformat(request.form["publish_at_utc"].replace("Z", "+00:00"))
         when = when.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
     except Exception:
-        flash("Pick a valid date and time."); return redirect("/")
+        flash("Pick a valid date and time."); return back
     ext = os.path.splitext(f.filename)[1].lower() if f else ""
     if not f or ext not in VIDEO_EXT:
-        flash("Choose a video file (mp4, mov, avi, mkv, webm)."); return redirect("/")
+        flash("Choose a video file (mp4, mov, avi, mkv, webm)."); return back
     if not title or not plats:
-        flash("Add a title and pick at least one platform."); return redirect("/")
+        flash("Add a title and pick at least one platform."); return back
     if "youtube" in plats and not u["google_token"]:
-        flash("Connect YouTube first."); return redirect("/")
+        flash("Connect YouTube first."); return back
     if "facebook" in plats and not u["fb_page_token"]:
-        flash("Connect Facebook first."); return redirect("/")
+        flash("Connect Facebook first."); return back
     name = uuid.uuid4().hex + ext
     f.save(os.path.join(UPLOADS, name))
     db().execute("INSERT INTO posts(user_id,filename,title,description,platforms,publish_at)"
                  " VALUES(?,?,?,?,?,?)",
                  (u["id"], name, title, request.form.get("description", ""), ",".join(plats), when))
     db().commit()
-    flash("Scheduled.")
+    flash("Scheduled. It will post automatically at the chosen time.")
     return redirect("/")
 
 def own_post(pid):
@@ -204,7 +228,7 @@ def google_callback():
     db().execute("UPDATE users SET google_token=? WHERE id=?",
                  (flow.credentials.to_json(), session["uid"])); db().commit()
     flash("YouTube connected.")
-    return redirect("/")
+    return redirect(url_for("accounts"))
 
 def upload_youtube(u, p):
     creds = Credentials.from_authorized_user_info(json.loads(u["google_token"]))
@@ -250,7 +274,7 @@ def facebook_callback():
     db().execute("UPDATE users SET fb_page_id=?, fb_page_name=?, fb_page_token=? WHERE id=?",
                  (pg["id"], pg["name"], pg["access_token"], session["uid"])); db().commit()
     flash(f"Facebook Page connected: {pg['name']}")
-    return redirect("/")
+    return redirect(url_for("accounts"))
 
 def upload_facebook(u, p):
     with open(os.path.join(UPLOADS, p["filename"]), "rb") as fh:
@@ -271,7 +295,7 @@ def disconnect(platform):
         db().execute("UPDATE users SET fb_page_id=NULL, fb_page_name=NULL, fb_page_token=NULL"
                      " WHERE id=?", (session["uid"],))
     db().commit()
-    return redirect("/")
+    return redirect(url_for("accounts"))
 
 
 # ---------- scheduler ----------

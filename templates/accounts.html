@@ -1,0 +1,10 @@
+{% extends "app.html" %}{% from "_ui.html" import yt, fb %}{% block title %}Accounts · Reelclock{% endblock %}
+{% block body %}
+<div class="head"><h1>Accounts</h1><div class="mute">Connect once. Reelclock posts on your behalf.</div></div>
+<div class="side" style="max-width:640px">
+<section class="card"><div class="row"><div class="row" style="justify-content:flex-start">{{ yt(26) }}<div><b>YouTube</b><div class="mute">{{ "Channel connected" if u.google_token else "Not connected" }}</div></div></div>
+{% if u.google_token %}<form method="post" action="/disconnect/youtube"><button class="btn ghost sm">Disconnect</button></form>{% else %}<a class="btn" href="/connect/google">Connect YouTube</a>{% endif %}</div></section>
+<section class="card"><div class="row"><div class="row" style="justify-content:flex-start">{{ fb(30) }}<div><b>Facebook Page</b><div class="mute">{{ u.fb_page_name or "Not connected" }}</div></div></div>
+{% if u.fb_page_token %}<form method="post" action="/disconnect/facebook"><button class="btn ghost sm">Disconnect</button></form>{% else %}<a class="btn" href="/connect/facebook">Connect Facebook</a>{% endif %}</div></section>
+<p class="mute">You need a YouTube channel, and to be an admin of a Facebook Page. Personal Facebook profiles are not supported.</p></div>
+{% endblock %}

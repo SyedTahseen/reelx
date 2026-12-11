@@ -1,0 +1,31 @@
+{% extends "app.html" %}{% from "_ui.html" import yt, fb, play %}{% block title %}New video · Reelclock{% endblock %}
+{% block body %}
+<div class="head"><h1>Schedule a video</h1><div class="mute">Upload, choose where it goes, and set the time.</div></div>
+<form id="f" method="post" action="/new" enctype="multipart/form-data" class="formgrid">
+<section class="card">
+<div class="drop"><input type="file" name="video" id="file" accept="video/*" required aria-label="Video file"><b id="fn">Drop your video here, or tap to browse</b><span class="mute">MP4, MOV, WEBM · up to 4 GB</span></div>
+<label class="f">TITLE</label><input type="text" name="title" id="title" maxlength="100" required placeholder="Behind the scenes, ep. 4">
+<label class="f">DESCRIPTION</label><textarea name="description" rows="3" placeholder="Tell viewers what this video is about..."></textarea>
+<label class="f">POST TO</label>
+<div class="row" style="justify-content:flex-start">
+<label class="tog {{ '' if u.google_token else 'off' }}">{{ yt(20) }} YouTube <input type="checkbox" name="platforms" value="youtube" {{ "checked" if u.google_token else "disabled" }}></label>
+<label class="tog {{ '' if u.fb_page_token else 'off' }}">{{ fb(22) }} Facebook Page <input type="checkbox" name="platforms" value="facebook" {{ "" if u.fb_page_token else "disabled" }}></label></div>
+{% if not (u.google_token and u.fb_page_token) %}<p class="mute">Greyed out? <a href="/accounts"><b>Connect the account first</b></a>.</p>{% endif %}
+<div class="row" style="align-items:flex-start;gap:16px"><div style="flex:1;min-width:140px"><label class="f">DATE</label><input type="date" id="date" required></div><div style="flex:1;min-width:140px"><label class="f">TIME</label><input type="time" id="time" required></div></div>
+<input type="hidden" name="publish_at_utc" id="utc">
+<p style="margin-top:24px"><button class="btn" id="go">Schedule video</button> <span class="mute" id="msg"></span></p></section>
+<div class="side"><section class="card preview"><h2>Preview</h2><div class="thumb t0" style="margin:14px 0">{{ play() }}</div><b id="pt">Your title</b></section>
+<section class="card live"><small>GOES LIVE</small><div class="big" id="when">—</div><p id="tz"></p><p>Posts automatically at this time.</p></section></div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+const $=id=>document.getElementById(id),pad=n=>String(n).padStart(2,"0"),d=new Date(Date.now()+5*6e4);
+$("date").value=`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;$("time").value=`${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const when=()=>new Date($("date").value+"T"+$("time").value);
+function upd(){const w=when();$("when").textContent=isNaN(w)?"—":w.toLocaleString([],{weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"});
+ $("tz").textContent=Intl.DateTimeFormat().resolvedOptions().timeZone+" (your phone's timezone)";$("pt").textContent=$("title").value||"Your title";}
+["date","time","title"].forEach(i=>$(i).addEventListener("input",upd));upd();
+$("file").addEventListener("change",e=>{const f=e.target.files[0];$("fn").textContent=f?f.name:"Drop your video here, or tap to browse";if(f&&!$("title").value){$("title").value=f.name.replace(/\.[^.]+$/,"");upd();}});
+$("f").addEventListener("submit",e=>{const w=when();if(isNaN(w)){e.preventDefault();return;}
+ $("utc").value=w.toISOString();$("go").disabled=true;$("msg").textContent="Uploading, please keep this page open…";});
+</script>{% endblock %}
