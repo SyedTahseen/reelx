@@ -1,56 +1,363 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Loader2,
+  Plus,
+  RotateCw,
+  Trash2,
+} from "lucide-react";
+import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge } from "../ui.jsx";
+import { Badge, PageHead, Plats, VideoTile } from "../ui.jsx";
 
-const PILL = { scheduled: "bg-warn/15 text-warn", posting: "bg-soft text-accent", done: "bg-ok/15 text-ok", failed: "bg-bad/15 text-bad" };
-const DOT = { scheduled: "bg-warn", posting: "bg-accent", done: "bg-ok", failed: "bg-bad" };
+const PILL = {
+  scheduled: "bg-warn/15 text-warn border-warn/25",
+  posting: "bg-accent/15 text-accent border-accent/30",
+  done: "bg-ok/15 text-ok border-ok/25",
+  failed: "bg-bad/15 text-bad border-bad/25",
+};
+const DOT = {
+  scheduled: "bg-warn",
+  posting: "bg-accent",
+  done: "bg-ok",
+  failed: "bg-bad",
+};
 const hm = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const p2 = (n) => String(n).padStart(2, "0");
+const isoDay = (d) => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+
 export default function Calendar() {
-  const { posts } = useApp();
-  const [cur, setCur] = useState(() => { const d = new Date(); d.setDate(1); return d; });
+  const { posts, loadPosts, toast, confirm } = useApp();
+  const [cur, setCur] = useState(() => {
+    const d = new Date();
+    d.setDate(1);
+    return d;
+  });
   const [sel, setSel] = useState(() => new Date());
+  const [busyId, setBusyId] = useState(null);
+
   const move = (n) => setCur(new Date(cur.getFullYear(), cur.getMonth() + n, 1));
-  const goToday = () => { const n = new Date(); setCur(new Date(n.getFullYear(), n.getMonth(), 1)); setSel(n); };
+  const goToday = () => {
+    const n = new Date();
+    setCur(new Date(n.getFullYear(), n.getMonth(), 1));
+    setSel(n);
+  };
+
   const start = new Date(cur.getFullYear(), cur.getMonth(), 1 - ((cur.getDay() + 6) % 7));
-  const today = new Date().toDateString(), chosen = sel.toDateString();
-  const ev = posts.map((p) => ({ ...p, d: new Date(p.publish_at + "Z") }));
-  const on = (d) => ev.filter((e) => e.d.toDateString() === d.toDateString()).sort((a, b) => a.d - b.d);
-  const cells = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
+  const todayStr = new Date().toDateString();
+  const chosenStr = sel.toDateString();
+
+  const evByDay = useMemo(() => {
+    const map = new Map();
+    posts.forEach((p) => {
+      const d = new Date(p.publish_at + "Z");
+      const key = d.toDateString();
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push({ ...p, d });
+    });
+    map.forEach((list) => list.sort((a, b) => a.d - b.d));
+    return map;
+  }, [posts]);
+
+  const on = (d) => evByDay.get(d.toDateString()) || [];
+  const cells = Array.from(
+    { length: 42 },
+    (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
+  );
+  const selectedPosts = on(sel);
+
+  const handleRetry = async (p) => {
+    setBusyId(p.id);
+    try {
+      await api.retry(p.id);
+      await loadPosts();
+      toast(`"${p.title}" re-queued.`);
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (p) => {
+    const ok = await confirm({
+      title: "Delete scheduled video?",
+      message: `"${p.title}" will be permanently removed from your calendar.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    setBusyId(p.id);
+    try {
+      await api.del(p.id);
+      await loadPosts();
+      toast(`Deleted "${p.title}".`, "info");
+    } catch (e) {
+      toast(e.message, "error");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   return (
     <>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div><div className="eyebrow">Calendar</div>
-          <h1 className="mt-3 text-[32px] font-light tracking-tight sm:text-[40px] md:text-[56px]">{cur.toLocaleString([], { month: "long", year: "numeric" })}</h1></div>
-        <div className="flex gap-2">
-          <button className="btn btn-ghost btn-sm" aria-label="Previous month" onClick={() => move(-1)}>&lt;</button>
-          <button className="btn btn-ghost btn-sm" onClick={goToday}>Today</button>
-          <button className="btn btn-ghost btn-sm" aria-label="Next month" onClick={() => move(1)}>&gt;</button></div>
+      <PageHead
+        eyebrow="Release Calendar"
+        title={cur.toLocaleString([], { month: "long", year: "numeric" })}
+        sub="Visualize your entire monthly publishing schedule and inspect daily releases."
+      >
+        <div className="flex items-center gap-1.5 rounded-xl border border-line bg-panel p-1">
+          <button
+            type="button"
+            className="rounded-lg p-2 text-mute transition hover:bg-elev hover:text-ink"
+            aria-label="Previous month"
+            onClick={() => move(-1)}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <button
+            type="button"
+            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-elev"
+            onClick={goToday}
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            className="rounded-lg p-2 text-mute transition hover:bg-elev hover:text-ink"
+            aria-label="Next month"
+            onClick={() => move(1)}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
+        <Link to={`/new?date=${isoDay(sel)}`} className="btn">
+          <Plus size={16} strokeWidth={2.5} />
+          Schedule
+        </Link>
+      </PageHead>
+
+      {/* Legend */}
+      <div className="mb-4 flex flex-wrap items-center gap-4 text-xs text-mute">
+        {[
+          ["scheduled", "Scheduled"],
+          ["posting", "Publishing"],
+          ["done", "Published"],
+          ["failed", "Failed"],
+        ].map(([k, label]) => (
+          <span key={k} className="inline-flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full ${DOT[k]}`} />
+            {label}
+          </span>
+        ))}
       </div>
-      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xl border border-line bg-line text-[13px]">
-        {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="bg-panel p-1.5 text-center text-[11px] font-bold text-mute sm:text-[13px]">{d}</div>)}
-        {cells.map((d) => {
-          const day = on(d);
-          return (
-            <button type="button" key={+d} onClick={() => setSel(d)} aria-label={d.toDateString()}
-              className={`min-h-14 overflow-hidden p-1 text-left align-top sm:min-h-24 sm:p-1.5 ${d.getMonth() !== cur.getMonth() ? "bg-bg text-mute" : "bg-panel"} ${d.toDateString() === chosen ? "ring-2 ring-inset ring-accent" : ""}`}>
-              <b className={d.toDateString() === today ? "rounded-full bg-accent px-1.5 text-white" : ""}>{d.getDate()}</b>
-              <span className="mt-1 flex flex-wrap gap-0.5 sm:hidden">{day.slice(0, 4).map((p) => <i key={p.id} className={`h-1.5 w-1.5 rounded-full ${DOT[p.status]}`} />)}</span>
-              <span className="hidden sm:block">
-                {day.slice(0, 3).map((p) => <span key={p.id} title={p.title} className={`mt-1 block truncate rounded px-1.5 py-0.5 text-xs ${PILL[p.status]}`}>{hm(p.d)} {p.title}</span>)}
-                {day.length > 3 && <span className="text-xs text-mute">+{day.length - 3} more</span>}
-              </span>
-            </button>
-          );
-        })}
+
+      <div className="grid items-start gap-6 xl:grid-cols-[1.6fr_1fr]">
+        {/* Month Grid */}
+        <div className="overflow-hidden rounded-2xl border border-line/80 bg-line/70 shadow-card">
+          <div className="grid grid-cols-7 gap-px">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => (
+              <div
+                key={d}
+                className="bg-night/90 py-2.5 text-center font-mono text-[11px] font-semibold uppercase tracking-wider text-mute"
+              >
+                {d}
+              </div>
+            ))}
+
+            {cells.map((d) => {
+              const dayPosts = on(d);
+              const isOtherMonth = d.getMonth() !== cur.getMonth();
+              const isToday = d.toDateString() === todayStr;
+              const isSelected = d.toDateString() === chosenStr;
+
+              return (
+                <button
+                  type="button"
+                  key={+d}
+                  onClick={() => setSel(d)}
+                  aria-label={d.toDateString()}
+                  className={`group relative flex min-h-[68px] flex-col p-1.5 text-left transition sm:min-h-[104px] sm:p-2 ${
+                    isOtherMonth ? "bg-bg/85 text-mute/50" : "bg-panel/95 text-ink hover:bg-elev/80"
+                  } ${isSelected ? "z-10 ring-2 ring-inset ring-accent bg-soft/45" : ""}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={`inline-flex h-6 min-w-[24px] items-center justify-center rounded-full px-1.5 font-mono text-xs font-semibold ${
+                        isToday
+                          ? "bg-accent text-white shadow-glow"
+                          : isSelected
+                          ? "text-accent"
+                          : ""
+                      }`}
+                    >
+                      {d.getDate()}
+                    </span>
+                    {dayPosts.length > 0 && (
+                      <span className="hidden font-mono text-[10px] text-mute sm:inline">
+                        {dayPosts.length}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Mobile status dots */}
+                  <div className="mt-1.5 flex flex-wrap gap-1 sm:hidden">
+                    {dayPosts.slice(0, 4).map((p) => (
+                      <span key={p.id} className={`h-1.5 w-1.5 rounded-full ${DOT[p.status]}`} />
+                    ))}
+                  </div>
+
+                  {/* Desktop/tablet pills */}
+                  <div className="mt-1.5 hidden w-full space-y-1 sm:block">
+                    {dayPosts.slice(0, 2).map((p) => (
+                      <div
+                        key={p.id}
+                        title={`${hm(p.d)} — ${p.title}`}
+                        className={`truncate rounded-md border px-1.5 py-0.5 text-[11px] font-medium ${PILL[p.status]}`}
+                      >
+                        <span className="opacity-75">{hm(p.d)}</span> {p.title}
+                      </div>
+                    ))}
+                    {dayPosts.length > 2 && (
+                      <div className="px-1 font-mono text-[10px] font-semibold text-mute">
+                        +{dayPosts.length - 2} more
+                      </div>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Selected Day Inspector */}
+        <section className="card xl:sticky xl:top-8">
+          <div className="flex items-start justify-between gap-3 border-b border-line/60 pb-4">
+            <div>
+              <div className="eyebrow">Selected Day</div>
+              <h2 className="mt-1.5 font-display text-xl font-bold text-ink">
+                {sel.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}
+              </h2>
+              <p className="mt-0.5 text-xs text-mute">
+                {selectedPosts.length === 0
+                  ? "No releases scheduled"
+                  : `${selectedPosts.length} release${selectedPosts.length === 1 ? "" : "s"} queued`}
+              </p>
+            </div>
+            <Link
+              to={`/new?date=${isoDay(sel)}`}
+              className="btn-secondary btn-sm shrink-0"
+              title="Schedule video on this day"
+            >
+              <CalendarPlus size={14} />
+              Add
+            </Link>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            {selectedPosts.length > 0 ? (
+              selectedPosts.map((p) => {
+                const entries = Object.entries(p.results || {});
+                return (
+                  <div
+                    key={p.id}
+                    className="rounded-xl border border-line/70 bg-bg/60 p-3.5 transition hover:border-line"
+                  >
+                    <div className="flex items-start gap-3">
+                      <VideoTile id={p.id} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-bold text-ink">{p.title}</div>
+                        <div className="mt-1 flex items-center gap-1.5 text-xs text-mute">
+                          <Clock size={12} />
+                          {hm(p.d)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                      <Plats p={p.platforms} compact />
+                      <Badge s={p.status} />
+                    </div>
+
+                    {entries.some(([, v]) => v.ok && v.link) && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5">
+                        {entries
+                          .filter(([, v]) => v.ok && v.link)
+                          .map(([k, v]) => (
+                            <a
+                              key={k}
+                              href={v.link}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-md border border-accent/30 bg-accent/10 px-2 py-0.5 text-[11px] font-semibold capitalize text-accent hover:bg-accent/20"
+                            >
+                              {k} <ArrowUpRight size={11} />
+                            </a>
+                          ))}
+                      </div>
+                    )}
+
+                    {entries
+                      .filter(([, v]) => !v.ok && v.error)
+                      .map(([k, v]) => (
+                        <div
+                          key={k}
+                          className="mt-2.5 flex items-start gap-1.5 rounded-lg bg-bad/10 px-2.5 py-1.5 text-[11px] text-bad"
+                        >
+                          <AlertTriangle size={13} className="mt-0.5 shrink-0" />
+                          <span className="break-words">
+                            <strong className="capitalize">{k}:</strong> {v.error}
+                          </span>
+                        </div>
+                      ))}
+
+                    {p.status !== "posting" && (
+                      <div className="mt-3 flex items-center justify-end gap-2 border-t border-line/50 pt-2.5">
+                        {p.status === "failed" && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            disabled={busyId === p.id}
+                            onClick={() => handleRetry(p)}
+                          >
+                            {busyId === p.id ? <Loader2 size={12} className="animate-spin" /> : <RotateCw size={12} />}
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm hover:border-bad/30 hover:bg-bad/10 hover:text-bad"
+                          disabled={busyId === p.id}
+                          onClick={() => handleDelete(p)}
+                        >
+                          <Trash2 size={12} />
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            ) : (
+              <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line/80 bg-bg/40 px-5 py-10 text-center">
+                <CalendarPlus size={22} className="text-mute" />
+                <p className="mt-2.5 text-sm font-semibold text-ink">Open slot</p>
+                <p className="mt-1 text-xs text-mute">Nothing is scheduled for this day yet.</p>
+                <Link to={`/new?date=${isoDay(sel)}`} className="btn btn-sm mt-4">
+                  <Plus size={14} />
+                  Schedule for {sel.toLocaleDateString([], { month: "short", day: "numeric" })}
+                </Link>
+              </div>
+            )}
+          </div>
+        </section>
       </div>
-      <section className="card mt-5">
-        <div className="eyebrow">{sel.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</div>
-        {on(sel).map((p) => (
-          <div key={p.id} className="flex items-center justify-between gap-3 border-t border-line py-3 first:mt-2 first:border-0">
-            <div className="min-w-0"><b className="block truncate">{p.title}</b><span className="text-sm text-mute">{hm(p.d)}</span></div>
-            <Badge s={p.status} /></div>))}
-        {!on(sel).length && <p className="mt-2 text-sm text-mute">Nothing scheduled this day.</p>}
-      </section>
     </>
   );
 }
