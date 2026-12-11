@@ -94,7 +94,7 @@ export default function Layout() {
           <div className="flex items-center gap-2">
             <span className="font-medium text-mute">Reelclock</span>
             <span>·</span>
-            <span>Scheduled video publishing for YouTube and Facebook</span>
+            <span>Scheduled video publishing for YouTube, Facebook, and TikTok</span>
           </div>
           <div className="flex items-center gap-5">
             {NAV_ITEMS.map(({ to, label }) => (

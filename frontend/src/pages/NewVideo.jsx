@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, Check, FileVideo, HardDrive, Loader2, Trash2, Upload } from "lucide-react";
 import { createPost } from "../api.js";
 import { useApp } from "../ctx.js";
-import { FB, PageHead, Play, YT } from "../ui.jsx";
+import { FB, PageHead, Play, TT, YT } from "../ui.jsx";
 import DrivePicker from "../components/DrivePicker.jsx";
 
 const p2 = (n) => String(n).padStart(2, "0");
@@ -84,7 +84,9 @@ export default function NewVideo() {
   const [pl, setPl] = useState({
     youtube: Boolean(user.youtube),
     facebook: Boolean(!user.youtube && user.facebook),
+    tiktok: Boolean(!user.youtube && !user.facebook && user.tiktok),
   });
+  const [tiktokPrivacy, setTiktokPrivacy] = useState("PUBLIC_TO_EVERYONE");
   const [pct, setPct] = useState(null);
   const [importingDrive, setImportingDrive] = useState(false);
   const [err, setErr] = useState("");
@@ -163,6 +165,9 @@ export default function NewVideo() {
     fd.append("title", f.title.trim());
     fd.append("description", f.description);
     platforms.forEach((p) => fd.append("platforms", p));
+    if (platforms.includes("tiktok")) {
+      fd.append("tiktok_privacy", tiktokPrivacy);
+    }
     fd.append("publish_at_utc", when.toISOString());
 
     if (sourceMode === "upload") setPct(0);
@@ -270,6 +275,11 @@ export default function NewVideo() {
                 {selectedPlatforms.includes("facebook") && (
                   <span className="inline-flex items-center gap-1.5 text-ink">
                     <FB s={13} /> Facebook
+                  </span>
+                )}
+                {selectedPlatforms.includes("tiktok") && (
+                  <span className="inline-flex items-center gap-1.5 text-ink">
+                    <TT s={13} /> TikTok
                   </span>
                 )}
               </div>
@@ -453,7 +463,7 @@ export default function NewVideo() {
             <div className="mt-5">
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="lbl mb-0">Post to*</span>
-                {!(user.youtube && user.facebook) && (
+                {!(user.youtube && user.facebook && user.tiktok) && (
                   <Link to="/accounts" className="text-xs font-medium text-[#0f1014] underline underline-offset-2">
                     Connect accounts
                   </Link>
@@ -480,7 +490,41 @@ export default function NewVideo() {
                   onToggle={togglePlatform}
                   busy={busy}
                 />
+                <PlatformToggle
+                  k="tiktok"
+                  label="TikTok"
+                  sub={
+                    user.tiktok
+                      ? user.tiktok_profile?.username || user.tiktok_profile?.display_name || "Connected"
+                      : "Not connected"
+                  }
+                  icon={<TT s={16} />}
+                  on={user.tiktok}
+                  selected={pl.tiktok}
+                  onToggle={togglePlatform}
+                  busy={busy}
+                />
               </div>
+
+              {pl.tiktok && (
+                <div className="mt-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-3">
+                  <label className="lbl mb-1" htmlFor="tt-priv">
+                    TikTok delivery &amp; privacy
+                  </label>
+                  <select
+                    id="tt-priv"
+                    className="inp py-1.5 text-xs"
+                    value={tiktokPrivacy}
+                    disabled={busy}
+                    onChange={(e) => setTiktokPrivacy(e.target.value)}
+                  >
+                    <option value="PUBLIC_TO_EVERYONE">Direct post — Public</option>
+                    <option value="MUTUAL_FOLLOW_FRIENDS">Direct post — Friends</option>
+                    <option value="SELF_ONLY">Direct post — Only me (Private)</option>
+                    <option value="INBOX">Send to TikTok Drafts (Inbox)</option>
+                  </select>
+                </div>
+              )}
             </div>
 
             {/* Date & Time */}

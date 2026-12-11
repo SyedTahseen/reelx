@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertCircle, Check, FileVideo, HardDrive, Loader2, Trash2, Upload, X } from "lucide-react";
 import { api, updatePostForm } from "../api.js";
 import { useApp } from "../ctx.js";
-import { FB, YT } from "../ui.jsx";
+import { FB, TT, YT } from "../ui.jsx";
 import DrivePicker from "./DrivePicker.jsx";
 
 const p2 = (n) => String(n).padStart(2, "0");
@@ -26,7 +26,9 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
   const [pl, setPl] = useState({
     youtube: (post.platforms || []).includes("youtube"),
     facebook: (post.platforms || []).includes("facebook"),
+    tiktok: (post.platforms || []).includes("tiktok"),
   });
+  const [tiktokPrivacy, setTiktokPrivacy] = useState(post.tiktok_privacy || "PUBLIC_TO_EVERYONE");
 
   const [replaceMode, setReplaceMode] = useState("keep"); // "keep" | "upload" | "drive"
   const [file, setFile] = useState(null);
@@ -89,6 +91,7 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
         fd.append("title", title.trim());
         fd.append("description", description);
         platforms.forEach((p) => fd.append("platforms", p));
+        if (platforms.includes("tiktok")) fd.append("tiktok_privacy", tiktokPrivacy);
         fd.append("publish_at_utc", when.toISOString());
         fd.append("video", file);
         setPct(0);
@@ -100,6 +103,9 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
           platforms,
           publish_at_utc: when.toISOString(),
         };
+        if (platforms.includes("tiktok")) {
+          payload.tiktok_privacy = tiktokPrivacy;
+        }
         if (replaceMode === "drive" && driveFile) {
           payload.drive_file_id = driveFile.id;
         }
@@ -204,6 +210,15 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                   icon: <FB s={16} />,
                   on: user.facebook,
                 },
+                {
+                  k: "tiktok",
+                  label: "TikTok",
+                  sub: user.tiktok
+                    ? user.tiktok_profile?.username || user.tiktok_profile?.display_name || "Connected"
+                    : "Not connected",
+                  icon: <TT s={16} />,
+                  on: user.tiktok,
+                },
               ].map((item) => {
                 const selected = pl[item.k];
                 return (
@@ -239,6 +254,26 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                 );
               })}
             </div>
+
+            {pl.tiktok && (
+              <div className="mt-3 rounded-lg border border-line bg-bg p-3">
+                <label className="lbl mb-1" htmlFor="edit-tt-priv">
+                  TikTok delivery &amp; privacy
+                </label>
+                <select
+                  id="edit-tt-priv"
+                  className="inp py-1.5 text-xs"
+                  value={tiktokPrivacy}
+                  disabled={busy}
+                  onChange={(e) => setTiktokPrivacy(e.target.value)}
+                >
+                  <option value="PUBLIC_TO_EVERYONE">Direct post — Public</option>
+                  <option value="MUTUAL_FOLLOW_FRIENDS">Direct post — Friends</option>
+                  <option value="SELF_ONLY">Direct post — Only me (Private)</option>
+                  <option value="INBOX">Send to TikTok Drafts (Inbox)</option>
+                </select>
+              </div>
+            )}
           </div>
 
           {/* Date & Time */}

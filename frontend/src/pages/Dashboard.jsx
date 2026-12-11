@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowUpRight, HardDrive, Loader2, Pencil, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, PageHead, Plats, relTime, VideoTile, YT } from "../ui.jsx";
+import { Badge, FB, fmt, PageHead, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
 import EditVideoModal from "../components/EditVideoModal.jsx";
 
 const ACTIVE = ["scheduled", "posting"];
@@ -214,9 +214,10 @@ export default function Dashboard() {
     };
   }, [posts]);
 
-  const noAccounts = !user.youtube && !user.facebook;
+  const noAccounts = !user.youtube && !user.facebook && !user.tiktok;
   const yt = user.yt_channel;
   const fb = user.fb_page;
+  const tt = user.tiktok_profile;
 
   const tabs = [
     { id: "all", label: "All", count: posts.length },
@@ -241,7 +242,7 @@ export default function Dashboard() {
       {noAccounts && (
         <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-panel px-4 py-3.5 sm:px-5">
           <p className="text-sm text-mute">
-            Connect your YouTube channel or Facebook Page before scheduling your first video.
+            Connect your YouTube channel, Facebook Page, or TikTok account before scheduling your first video.
           </p>
           <Link to="/accounts" className="text-sm font-medium text-ink underline underline-offset-4 hover:opacity-80">
             Connect accounts
@@ -478,6 +479,44 @@ export default function Dashboard() {
                   <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
                 ) : (
                   <a href="/connect/facebook" className="btn-ghost btn-sm shrink-0">
+                    Connect
+                  </a>
+                )}
+              </div>
+
+              {/* TikTok Row */}
+              <div className="flex items-center gap-3 px-5 py-3.5">
+                {user.tiktok && tt?.avatar ? (
+                  <img
+                    src={tt.avatar}
+                    alt={tt.display_name || "TikTok"}
+                    referrerPolicy="no-referrer"
+                    className="h-8 w-8 shrink-0 rounded-full border border-line object-cover"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-bg">
+                    <TT s={15} />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-ink">
+                    {user.tiktok ? tt?.display_name || "TikTok" : "TikTok"}
+                  </div>
+                  <div className="truncate text-xs text-mute">
+                    {user.tiktok
+                      ? [
+                          tt?.username,
+                          tt?.followers != null ? `${fmtCompact(tt.followers)} followers` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "Account connected"
+                      : "Not connected"}
+                  </div>
+                </div>
+                {user.tiktok ? (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
+                ) : (
+                  <a href="/connect/tiktok" className="btn-ghost btn-sm shrink-0">
                     Connect
                   </a>
                 )}

@@ -47,6 +47,26 @@ export const FB = ({ s = 16 }) => (
   </svg>
 );
 
+export const TT = ({ s = 16 }) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" aria-label="TikTok" className="shrink-0">
+    <rect width="24" height="24" rx="6" fill="#090a0c" />
+    <path
+      d="M15.6 6.2c.7.9 1.7 1.5 2.9 1.6v2.3c-1.1 0-2.1-.3-3-.9v4.5a4.6 4.6 0 1 1-4-4.55v2.4a2.25 2.25 0 1 0 1.65 2.15V5.2h2.45v1z"
+      fill="#25f4ee"
+      transform="translate(-0.55 -0.45)"
+    />
+    <path
+      d="M15.6 6.2c.7.9 1.7 1.5 2.9 1.6v2.3c-1.1 0-2.1-.3-3-.9v4.5a4.6 4.6 0 1 1-4-4.55v2.4a2.25 2.25 0 1 0 1.65 2.15V5.2h2.45v1z"
+      fill="#fe2c55"
+      transform="translate(0.55 0.45)"
+    />
+    <path
+      d="M15.6 6.2c.7.9 1.7 1.5 2.9 1.6v2.3c-1.1 0-2.1-.3-3-.9v4.5a4.6 4.6 0 1 1-4-4.55v2.4a2.25 2.25 0 1 0 1.65 2.15V5.2h2.45v1z"
+      fill="#ffffff"
+    />
+  </svg>
+);
+
 export const Play = ({ size = 14 }) => (
   <PlayIcon size={size} className="translate-x-[1px] fill-current" aria-hidden="true" />
 );
@@ -97,6 +117,12 @@ export function Plats({ p = [], showLabels = false }) {
         <span className="inline-flex items-center gap-1.5 text-xs text-mute">
           <FB s={14} />
           {showLabels && <span>Facebook</span>}
+        </span>
+      )}
+      {p.includes("tiktok") && (
+        <span className="inline-flex items-center gap-1.5 text-xs text-mute">
+          <TT s={14} />
+          {showLabels && <span>TikTok</span>}
         </span>
       )}
     </span>

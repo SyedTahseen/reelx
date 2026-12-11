@@ -1,4 +1,4 @@
-import hmac, io, os, re, json, uuid, datetime as dt
+import base64, hashlib, hmac, io, os, re, json, secrets, time, uuid, datetime as dt
 from functools import wraps
 import requests
 from bson import ObjectId
@@ -43,6 +43,18 @@ GOOGLE_SCOPES = [
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
 YT_READ_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 FB_API = "v19.0"
+TIKTOK_API = "https://open.tiktokapis.com/v2"
+TIKTOK_SCOPES = E("TIKTOK_SCOPES", "user.info.basic,video.publish,video.upload")
+TIKTOK_PRIVACY_OPTIONS = ("PUBLIC_TO_EVERYONE", "MUTUAL_FOLLOW_FRIENDS", "FOLLOWER_OF_CREATOR", "SELF_ONLY", "INBOX")
+VALID_PLATFORMS = ("youtube", "facebook", "tiktok")
+EXT_TO_MIME = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".avi": "video/x-msvideo",
+    ".mkv": "video/x-matroska",
+    ".m4v": "video/mp4",
+}
 ADMIN_USERNAME = (E("ADMIN_USERNAME") or "").strip().lower()
 ADMIN_PASSWORD = (E("ADMIN_PASSWORD") or "").strip()
 
@@ -174,6 +186,111 @@ def fetch_facebook_page(page_id, page_token):
             "likes": r.get("fan_count"),
             "link": r.get("link") or f"https://facebook.com/{r.get('id')}",
             "avatar": (r.get("picture") or {}).get("data", {}).get("url"),
+            "synced_at": now_utc(),
+        }
+    except Exception:
+        return None
+
+
+def tiktok_scopes_of(u):
+    tok = u.get("tiktok_token") or {}
+    raw = tok.get("scope") or ""
+    return {s.strip() for s in re.split(r"[,\s]+", raw) if s.strip()}
+
+
+def tiktok_access_token(u):
+    """Return a valid TikTok access token, refreshing & rotating refresh_token when expired."""
+    tok = u.get("tiktok_token")
+    if not tok or not tok.get("access_token"):
+        raise RuntimeError("TikTok account is not connected.")
+    now_ts = int(time.time())
+    if tok.get("expires_at", 0) > now_ts + 300:
+        return tok["access_token"]
+    refresh_tok = tok.get("refresh_token")
+    if not refresh_tok:
+        return tok["access_token"]
+    r = requests.post(
+        f"{TIKTOK_API}/oauth/token/",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        data={
+            "client_key": E("TIKTOK_CLIENT_KEY", ""),
+            "client_secret": E("TIKTOK_CLIENT_SECRET", ""),
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_tok,
+        },
+        timeout=20,
+    ).json()
+    if not r.get("access_token"):
+        msg = r.get("error_description") or r.get("error") or "TikTok token refresh failed. Please reconnect TikTok."
+        raise RuntimeError(msg)
+    new_tok = {
+        "access_token": r["access_token"],
+        "refresh_token": r.get("refresh_token") or refresh_tok,
+        "expires_at": now_ts + int(r.get("expires_in") or 86400),
+        "refresh_expires_at": now_ts + int(r.get("refresh_expires_in") or 31536000),
+        "open_id": r.get("open_id") or tok.get("open_id"),
+        "scope": r.get("scope") or tok.get("scope") or "",
+    }
+    users.update_one({"_id": u["_id"]}, {"$set": {"tiktok_token": new_tok}})
+    u["tiktok_token"] = new_tok
+    return new_tok["access_token"]
+
+
+def tiktok_creator_info(access_token):
+    try:
+        r = requests.post(
+            f"{TIKTOK_API}/post/publish/creator_info/query/",
+            headers={
+                "Authorization": f"Bearer {access_token}",
+                "Content-Type": "application/json; charset=UTF-8",
+            },
+            timeout=15,
+        ).json()
+        if (r.get("error") or {}).get("code") == "ok":
+            return r.get("data") or {}
+    except Exception:
+        pass
+    return {}
+
+
+def fetch_tiktok_profile(u):
+    if not u.get("tiktok_token"):
+        return None
+    try:
+        access_token = tiktok_access_token(u)
+        scopes = tiktok_scopes_of(u)
+        fields = ["open_id", "display_name", "avatar_url"]
+        if "user.info.profile" in scopes:
+            fields.extend(["username", "profile_deep_link"])
+        if "user.info.stats" in scopes:
+            fields.extend(["follower_count", "likes_count", "video_count"])
+
+        info = {}
+        r = requests.get(
+            f"{TIKTOK_API}/user/info/",
+            headers={"Authorization": f"Bearer {access_token}"},
+            params={"fields": ",".join(fields)},
+            timeout=15,
+        ).json()
+        if (r.get("error") or {}).get("code") == "ok":
+            info = (r.get("data") or {}).get("user") or {}
+
+        creator = tiktok_creator_info(access_token)
+        username = info.get("username") or creator.get("creator_username")
+        display_name = info.get("display_name") or creator.get("creator_nickname") or username or "TikTok Account"
+        avatar = info.get("avatar_url") or creator.get("creator_avatar_url")
+        url = info.get("profile_deep_link") or (f"https://www.tiktok.com/@{username}" if username else None)
+
+        return {
+            "open_id": info.get("open_id") or (u.get("tiktok_token") or {}).get("open_id"),
+            "display_name": display_name,
+            "username": f"@{username.lstrip('@')}" if username else None,
+            "avatar": avatar,
+            "followers": info.get("follower_count"),
+            "likes": info.get("likes_count"),
+            "videos": info.get("video_count"),
+            "privacy_options": creator.get("privacy_level_options") or [],
+            "url": url,
             "synced_at": now_utc(),
         }
     except Exception:
@@ -328,6 +445,8 @@ def user_json(u):
         "facebook": bool(u.get("fb_page_token")),
         "fb_page_name": u.get("fb_page_name"),
         "fb_page": u.get("fb_page"),
+        "tiktok": bool(u.get("tiktok_token")),
+        "tiktok_profile": u.get("tiktok_profile"),
     }
 
 
@@ -343,6 +462,7 @@ def post_json(p, owner_username=None):
         "results": p.get("results") or {},
         "source": p.get("source", "upload"),
         "original_name": p.get("original_name") or p.get("filename", ""),
+        "tiktok_privacy": p.get("tiktok_privacy", "PUBLIC_TO_EVERYONE"),
     }
     if owner_username is not None:
         out["owner_username"] = owner_username
@@ -373,6 +493,10 @@ def api_refresh_accounts():
             updates["fb_page"] = pg
             if pg.get("name"):
                 updates["fb_page_name"] = pg["name"]
+    if u.get("tiktok_token"):
+        tt = fetch_tiktok_profile(u)
+        if tt:
+            updates["tiktok_profile"] = tt
     if updates:
         users.update_one({"_id": u["_id"]}, {"$set": updates})
         u.update(updates)
@@ -417,6 +541,8 @@ def api_register():
             "fb_page_name": None,
             "fb_page_token": None,
             "fb_page": None,
+            "tiktok_token": None,
+            "tiktok_profile": None,
         })
     except DuplicateKeyError:
         return err("That username is already taken.")
@@ -446,9 +572,12 @@ def api_new_post():
     u = me()
     f = request.files.get("video")
     drive_ref = (request.form.get("drive_file_id") or request.form.get("drive_url") or "").strip()
-    plats = [p for p in request.form.getlist("platforms") if p in ("youtube", "facebook")]
+    plats = [p for p in request.form.getlist("platforms") if p in VALID_PLATFORMS]
     title = request.form.get("title", "").strip()
     description = request.form.get("description", "")
+    tiktok_privacy = request.form.get("tiktok_privacy", "PUBLIC_TO_EVERYONE").strip()
+    if tiktok_privacy not in TIKTOK_PRIVACY_OPTIONS:
+        tiktok_privacy = "PUBLIC_TO_EVERYONE"
 
     try:
         when = parse_publish_utc(request.form.get("publish_at_utc"))
@@ -461,6 +590,8 @@ def api_new_post():
         return err("Connect YouTube first.")
     if "facebook" in plats and not u.get("fb_page_token"):
         return err("Connect Facebook first.")
+    if "tiktok" in plats and not u.get("tiktok_token"):
+        return err("Connect TikTok first.")
 
     if f and f.filename:
         ext = os.path.splitext(f.filename)[1].lower()
@@ -489,6 +620,7 @@ def api_new_post():
         "title": title[:100],
         "description": description,
         "platforms": plats,
+        "tiktok_privacy": tiktok_privacy,
         "publish_at": when,
         "status": "scheduled",
         "results": {},
@@ -523,6 +655,7 @@ def api_update_post(pid):
         publish_raw = request.form.get("publish_at_utc")
         new_file = request.files.get("video")
         drive_ref = (request.form.get("drive_file_id") or request.form.get("drive_url") or "").strip()
+        tt_priv_raw = request.form.get("tiktok_privacy")
     else:
         d = request.get_json(silent=True) or {}
         title = str(d.get("title", p["title"])).strip()
@@ -531,8 +664,9 @@ def api_update_post(pid):
         publish_raw = d.get("publish_at_utc")
         new_file = None
         drive_ref = str(d.get("drive_file_id") or d.get("drive_url") or "").strip()
+        tt_priv_raw = d.get("tiktok_privacy")
 
-    plats = [x for x in (plats_raw or []) if x in ("youtube", "facebook")]
+    plats = [x for x in (plats_raw or []) if x in VALID_PLATFORMS]
     if not title:
         return err("Add a title.")
     if not plats:
@@ -541,6 +675,8 @@ def api_update_post(pid):
         return err("Connect YouTube first.")
     if "facebook" in plats and not u.get("fb_page_token"):
         return err("Connect Facebook first.")
+    if "tiktok" in plats and not u.get("tiktok_token"):
+        return err("Connect TikTok first.")
 
     when = p["publish_at"]
     if publish_raw:
@@ -555,6 +691,8 @@ def api_update_post(pid):
         "platforms": plats,
         "publish_at": when,
     }
+    if tt_priv_raw and str(tt_priv_raw).strip() in TIKTOK_PRIVACY_OPTIONS:
+        updates["tiktok_privacy"] = str(tt_priv_raw).strip()
 
     old_filename = None
     if new_file and new_file.filename:
@@ -697,6 +835,7 @@ def api_admin_overview():
         "suspended_users": sum(1 for u in users_out if u["status"] == "suspended"),
         "connected_youtube": sum(1 for u in users_out if u["youtube"]),
         "connected_facebook": sum(1 for u in users_out if u["facebook"]),
+        "connected_tiktok": sum(1 for u in users_out if u["tiktok"]),
         "total_posts": len(posts_out),
         "scheduled_posts": sum(1 for p in posts_out if p["status"] in ("scheduled", "posting")),
         "done_posts": sum(1 for p in posts_out if p["status"] == "done"),
@@ -733,6 +872,8 @@ def api_admin_create_user():
             "fb_page_name": None,
             "fb_page_token": None,
             "fb_page": None,
+            "tiktok_token": None,
+            "tiktok_profile": None,
         })
     except DuplicateKeyError:
         return err("That username is already taken.")
@@ -817,6 +958,7 @@ def api_admin_disconnect_user_platform(uid, platform):
     fields = {
         "youtube": {"google_token": None, "yt_channel": None},
         "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None},
+        "tiktok": {"tiktok_token": None, "tiktok_profile": None},
     }
     if platform not in fields:
         return err("Unknown platform.", 404)
@@ -1025,21 +1167,235 @@ def upload_facebook(u, p):
     return "https://facebook.com/" + r["id"]
 
 
+# ---------- TikTok ----------
+@app.route("/connect/tiktok")
+@page_approved_required
+def connect_tiktok():
+    client_key = E("TIKTOK_CLIENT_KEY")
+    client_secret = E("TIKTOK_CLIENT_SECRET")
+    if not client_key or not client_secret:
+        return redirect("/accounts?error=TikTok+is+not+configured+on+the+server")
+    state = secrets.token_urlsafe(24)
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+    session["tt_state"] = state
+    session["tt_cv"] = verifier
+    q = requests.Request(
+        "GET",
+        "https://www.tiktok.com/v2/auth/authorize/",
+        params={
+            "client_key": client_key,
+            "scope": TIKTOK_SCOPES,
+            "response_type": "code",
+            "redirect_uri": BASE + "/tiktok/callback",
+            "state": state,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        },
+    ).prepare()
+    return redirect(q.url)
+
+
+@app.route("/tiktok/callback")
+@page_approved_required
+def tiktok_callback():
+    if request.args.get("state") != session.get("tt_state") or "code" not in request.args:
+        msg = request.args.get("error_description") or "TikTok connection was cancelled"
+        return redirect(f"/accounts?error={requests.utils.quote(msg)}")
+    now_ts = int(time.time())
+    r = requests.post(
+        f"{TIKTOK_API}/oauth/token/",
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+        data={
+            "client_key": E("TIKTOK_CLIENT_KEY", ""),
+            "client_secret": E("TIKTOK_CLIENT_SECRET", ""),
+            "code": request.args["code"],
+            "grant_type": "authorization_code",
+            "redirect_uri": BASE + "/tiktok/callback",
+            "code_verifier": session.get("tt_cv", ""),
+        },
+        timeout=20,
+    ).json()
+    if not r.get("access_token"):
+        msg = r.get("error_description") or r.get("error") or "TikTok authorization failed"
+        return redirect(f"/accounts?error={requests.utils.quote(msg)}")
+
+    tok = {
+        "access_token": r["access_token"],
+        "refresh_token": r.get("refresh_token"),
+        "expires_at": now_ts + int(r.get("expires_in") or 86400),
+        "refresh_expires_at": now_ts + int(r.get("refresh_expires_in") or 31536000),
+        "open_id": r.get("open_id"),
+        "scope": r.get("scope") or "",
+    }
+    uid = ObjectId(session["uid"])
+    users.update_one({"_id": uid}, {"$set": {"tiktok_token": tok}})
+    fresh_u = users.find_one({"_id": uid})
+    profile = fetch_tiktok_profile(fresh_u)
+    if profile:
+        users.update_one({"_id": uid}, {"$set": {"tiktok_profile": profile}})
+    return redirect("/accounts?connected=TikTok")
+
+
+def upload_tiktok(u, p):
+    access_token = tiktok_access_token(u)
+    path = os.path.join(UPLOADS, p["filename"])
+    file_size = os.path.getsize(path)
+    if file_size <= 0:
+        raise RuntimeError("Video file is empty.")
+
+    ext = os.path.splitext(p["filename"])[1].lower()
+    mime = EXT_TO_MIME.get(ext, "video/mp4")
+
+    # TikTok FILE_UPLOAD chunk rules: <= 64 MB in 1 chunk; > 64 MB split into 10 MB chunks
+    # with total_chunk_count = floor(size / chunk_size) and final chunk absorbing remainder (< 20 MB).
+    if file_size <= 64 * 1024 * 1024:
+        chunk_size = file_size
+        total_chunks = 1
+    else:
+        chunk_size = 10 * 1024 * 1024
+        total_chunks = file_size // chunk_size
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json; charset=UTF-8",
+    }
+    caption = p["title"].strip()
+    desc = (p.get("description") or "").strip()
+    if desc:
+        caption = f"{caption}\n\n{desc}"
+    caption = caption[:2200]
+
+    scopes = tiktok_scopes_of(u)
+    requested_privacy = p.get("tiktok_privacy") or "PUBLIC_TO_EVERYONE"
+    use_inbox = requested_privacy == "INBOX" or ("video.publish" not in scopes and "video.upload" in scopes)
+
+    source_info = {
+        "source": "FILE_UPLOAD",
+        "video_size": file_size,
+        "chunk_size": chunk_size,
+        "total_chunk_count": total_chunks,
+    }
+
+    if use_inbox:
+        init_resp = requests.post(
+            f"{TIKTOK_API}/post/publish/inbox/video/init/",
+            headers=headers,
+            json={"source_info": source_info},
+            timeout=30,
+        ).json()
+    else:
+        creator = tiktok_creator_info(access_token)
+        allowed = creator.get("privacy_level_options") or []
+        privacy = requested_privacy
+        if allowed and privacy not in allowed:
+            privacy = "SELF_ONLY" if "SELF_ONLY" in allowed else allowed[0]
+
+        def call_direct_init(priv):
+            return requests.post(
+                f"{TIKTOK_API}/post/publish/video/init/",
+                headers=headers,
+                json={
+                    "post_info": {
+                        "title": caption,
+                        "privacy_level": priv,
+                        "disable_duet": False,
+                        "disable_comment": False,
+                        "disable_stitch": False,
+                    },
+                    "source_info": source_info,
+                },
+                timeout=30,
+            ).json()
+
+        init_resp = call_direct_init(privacy)
+        err_code = (init_resp.get("error") or {}).get("code")
+        if err_code == "unaudited_client_can_only_post_to_private_accounts" and privacy != "SELF_ONLY":
+            init_resp = call_direct_init("SELF_ONLY")
+
+    err_obj = init_resp.get("error") or {}
+    if err_obj.get("code") != "ok":
+        raise RuntimeError(err_obj.get("message") or err_obj.get("code") or str(init_resp))
+
+    init_data = init_resp.get("data") or {}
+    upload_url = init_data.get("upload_url")
+    publish_id = init_data.get("publish_id")
+    if not upload_url or not publish_id:
+        raise RuntimeError("TikTok did not return an upload URL.")
+
+    with open(path, "rb") as fh:
+        for idx in range(total_chunks):
+            start = idx * chunk_size
+            if idx == total_chunks - 1:
+                end = file_size - 1
+            else:
+                end = start + chunk_size - 1
+            length = end - start + 1
+            fh.seek(start)
+            chunk = fh.read(length)
+            put_res = requests.put(
+                upload_url,
+                headers={
+                    "Content-Type": mime,
+                    "Content-Length": str(length),
+                    "Content-Range": f"bytes {start}-{end}/{file_size}",
+                },
+                data=chunk,
+                timeout=600,
+            )
+            if put_res.status_code not in (200, 201, 206):
+                raise RuntimeError(f"TikTok upload chunk failed ({put_res.status_code}): {put_res.text[:200]}")
+
+    # Poll asynchronous publish status
+    post_id = None
+    for _ in range(30):
+        st_resp = requests.post(
+            f"{TIKTOK_API}/post/publish/status/fetch/",
+            headers=headers,
+            json={"publish_id": publish_id},
+            timeout=20,
+        ).json()
+        st_data = st_resp.get("data") or {}
+        status = st_data.get("status")
+        if status == "PUBLISH_COMPLETE":
+            ids = st_data.get("publicaly_available_post_id") or []
+            if ids:
+                post_id = str(ids[0])
+            break
+        if status == "SEND_TO_USER_INBOX":
+            break
+        if status == "FAILED":
+            reason = st_data.get("fail_reason") or "TikTok rejected the video during processing."
+            raise RuntimeError(f"TikTok processing failed: {reason}")
+        time.sleep(4)
+
+    profile = u.get("tiktok_profile") or {}
+    handle = (profile.get("username") or "").lstrip("@")
+    if post_id and handle:
+        return f"https://www.tiktok.com/@{handle}/video/{post_id}"
+    if profile.get("url"):
+        return profile["url"]
+    if handle:
+        return f"https://www.tiktok.com/@{handle}"
+    return "https://www.tiktok.com/"
+
+
 @app.post("/api/disconnect/<platform>")
 @approved_required
 def disconnect(platform):
     fields = {
         "youtube": {"google_token": None, "yt_channel": None},
         "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None},
+        "tiktok": {"tiktok_token": None, "tiktok_profile": None},
     }
     if platform not in fields:
         return err("Unknown platform.", 404)
     users.update_one({"_id": ObjectId(session["uid"])}, {"$set": fields[platform]})
-    return jsonify(user_json(users.find_one({"_id": ObjectId(session["uid"])}), include_admin_meta=True))
+    return jsonify(user_json(users.find_one({"_id": ObjectId(session["uid"])})))
 
 
 # ---------- scheduler ----------
-UPLOADERS = {"youtube": upload_youtube, "facebook": upload_facebook}
+UPLOADERS = {"youtube": upload_youtube, "facebook": upload_facebook, "tiktok": upload_tiktok}
 
 
 def run_due():

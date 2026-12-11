@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, Logo, Plats, relTime, VideoTile, YT } from "../ui.jsx";
+import { Badge, FB, fmt, Logo, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
 
 function ModalFrame({ title, subtitle, onClose, children }) {
   useEffect(() => {
@@ -250,7 +250,7 @@ function UserRow({ u, onRefresh, onResetPassword }) {
   };
 
   const handleDisconnect = async (platform) => {
-    const label = platform === "youtube" ? "YouTube" : "Facebook";
+    const label = platform === "youtube" ? "YouTube" : platform === "facebook" ? "Facebook" : "TikTok";
     const ok = await confirm({
       title: `Disconnect ${label} for ${u.username}?`,
       message: `Their ${label} tokens will be cleared immediately.`,
@@ -279,6 +279,7 @@ function UserRow({ u, onRefresh, onResetPassword }) {
   const counts = u.post_counts || { total: 0, scheduled: 0, done: 0, failed: 0 };
   const ytTitle = u.yt_channel?.title || "YouTube connected";
   const fbTitle = u.fb_page?.name || u.fb_page_name || "Facebook Page connected";
+  const ttTitle = u.tiktok_profile?.username || u.tiktok_profile?.display_name || "TikTok connected";
 
   return (
     <article className="flex flex-col gap-3.5 border-t border-line px-4 py-4 transition-colors duration-150 first:border-0 hover:bg-elev/30 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
@@ -314,7 +315,7 @@ function UserRow({ u, onRefresh, onResetPassword }) {
           </span>
         </div>
 
-        {(u.youtube || u.facebook) && (
+        {(u.youtube || u.facebook || u.tiktok) && (
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {u.youtube && (
               <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-bg px-2 py-1 text-xs text-mute">
@@ -349,6 +350,26 @@ function UserRow({ u, onRefresh, onResetPassword }) {
                   className="ml-0.5 rounded p-0.5 text-subtle transition-colors hover:text-bad"
                 >
                   {busy === "dc:facebook" ? (
+                    <Loader2 size={11} className="animate-spin" />
+                  ) : (
+                    <Unlink size={11} />
+                  )}
+                </button>
+              </span>
+            )}
+            {u.tiktok && (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-bg px-2 py-1 text-xs text-mute">
+                <TT s={13} />
+                <span className="max-w-[180px] truncate text-ink/90">{ttTitle}</span>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => handleDisconnect("tiktok")}
+                  title={`Disconnect TikTok for ${u.username}`}
+                  aria-label={`Disconnect TikTok for ${u.username}`}
+                  className="ml-0.5 rounded p-0.5 text-subtle transition-colors hover:text-bad"
+                >
+                  {busy === "dc:tiktok" ? (
                     <Loader2 size={11} className="animate-spin" />
                   ) : (
                     <Unlink size={11} />
@@ -609,6 +630,7 @@ export default function Admin() {
     suspended_users: 0,
     connected_youtube: 0,
     connected_facebook: 0,
+    connected_tiktok: 0,
     total_posts: 0,
     scheduled_posts: 0,
     done_posts: 0,
@@ -627,7 +649,8 @@ export default function Admin() {
       (u) =>
         u.username.toLowerCase().includes(q) ||
         (u.yt_channel?.title || "").toLowerCase().includes(q) ||
-        (u.fb_page?.name || u.fb_page_name || "").toLowerCase().includes(q)
+        (u.fb_page?.name || u.fb_page_name || "").toLowerCase().includes(q) ||
+        (u.tiktok_profile?.username || u.tiktok_profile?.display_name || "").toLowerCase().includes(q)
     );
   }, [usersList, userFilter, query]);
 
@@ -868,6 +891,10 @@ export default function Admin() {
               <span className="inline-flex items-center gap-1.5">
                 <FB s={13} />
                 <span className="font-mono">{stats.connected_facebook}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <TT s={13} />
+                <span className="font-mono">{stats.connected_tiktok || 0}</span>
               </span>
             </div>
           </div>

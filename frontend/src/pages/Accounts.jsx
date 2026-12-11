@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { AlertCircle, ArrowUpRight, CheckCircle2, HardDrive, Loader2, RefreshCw } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, PageHead, YT } from "../ui.jsx";
+import { Badge, FB, fmt, PageHead, TT, YT } from "../ui.jsx";
 
 function fmtNum(n) {
   if (n === null || n === undefined) return "—";
@@ -35,7 +35,8 @@ export default function Accounts() {
     if (autoRefreshed.current) return;
     const needsYt = user.youtube && user.yt_read && !user.yt_channel;
     const needsFb = user.facebook && !user.fb_page;
-    if (needsYt || needsFb) {
+    const needsTt = user.tiktok && !user.tiktok_profile;
+    if (needsYt || needsFb || needsTt) {
       autoRefreshed.current = true;
       api.refreshAccounts().then(setUser).catch(() => {});
     }
@@ -78,7 +79,8 @@ export default function Accounts() {
 
   const yt = user.yt_channel;
   const fb = user.fb_page;
-  const connectedCount = (user.youtube ? 1 : 0) + (user.facebook ? 1 : 0);
+  const tt = user.tiktok_profile;
+  const connectedCount = (user.youtube ? 1 : 0) + (user.facebook ? 1 : 0) + (user.tiktok ? 1 : 0);
   const scheduledCount = posts.filter((p) => p.status === "scheduled" || p.status === "posting").length;
   const publishedCount = posts.filter((p) => p.status === "done").length;
 
@@ -89,7 +91,7 @@ export default function Accounts() {
         title="Accounts & channels"
         sub="Manage your Reelclock account, connected publishing channels, and Google Drive access."
       >
-        {(user.youtube || user.facebook) && (
+        {(user.youtube || user.facebook || user.tiktok) && (
           <button
             type="button"
             disabled={refreshing}
@@ -146,7 +148,7 @@ export default function Accounts() {
 
         <div className="min-w-0 border-l border-line p-4 sm:border-l-0 sm:p-5">
           <div className="text-xs text-mute">Connected</div>
-          <div className="mt-1.5 font-mono text-xl font-medium text-ink">{connectedCount}/2</div>
+          <div className="mt-1.5 font-mono text-xl font-medium text-ink">{connectedCount}/3</div>
           <div className="mt-0.5 text-[11px] text-subtle">
             {user.drive ? "Drive enabled" : "Drive not linked"}
           </div>
@@ -360,11 +362,106 @@ export default function Accounts() {
             </div>
           )}
         </section>
+
+        {/* TikTok */}
+        <section className="panel overflow-hidden">
+          <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
+            <div className="flex min-w-0 items-center gap-4">
+              {user.tiktok && tt?.avatar ? (
+                <img
+                  src={tt.avatar}
+                  alt={tt.display_name || "TikTok"}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 shrink-0 rounded-full border border-line object-cover"
+                />
+              ) : (
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-line bg-bg">
+                  <TT s={22} />
+                </div>
+              )}
+
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="truncate text-base font-medium text-ink">
+                    {user.tiktok ? tt?.display_name || "TikTok" : "TikTok"}
+                  </h2>
+                  <Badge s={user.tiktok ? "connected" : "disconnected"} />
+                </div>
+
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mute">
+                  {user.tiktok ? (
+                    <>
+                      {tt?.username && <span className="font-mono">{tt.username}</span>}
+                      {tt?.url && (
+                        <a
+                          href={tt.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-accent hover:opacity-80"
+                        >
+                          Open profile <ArrowUpRight size={11} />
+                        </a>
+                      )}
+                      {!tt && <span>Account authorized for uploads</span>}
+                    </>
+                  ) : (
+                    <span>Publish scheduled videos directly to your TikTok account or TikTok Drafts.</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {user.tiktok ? (
+                <button
+                  type="button"
+                  disabled={busyPlatform === "tiktok"}
+                  onClick={() => handleDisconnect("tiktok", "TikTok")}
+                  className="btn-ghost btn-sm hover:border-bad/40 hover:text-bad"
+                >
+                  {busyPlatform === "tiktok" && <Loader2 size={13} className="animate-spin" />}
+                  Disconnect
+                </button>
+              ) : (
+                <a href="/connect/tiktok" className="btn btn-sm w-full sm:w-auto">
+                  Connect TikTok
+                </a>
+              )}
+            </div>
+          </div>
+
+          {user.tiktok && (
+            <div className="grid grid-cols-2 divide-y divide-line border-t border-line bg-bg/40 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+              <div className="px-5 py-3.5">
+                <div className="text-[11px] text-mute">Followers</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(tt?.followers)}>
+                  {fmtNum(tt?.followers)}
+                </div>
+              </div>
+              <div className="border-l border-line px-5 py-3.5 sm:border-l-0">
+                <div className="text-[11px] text-mute">Likes</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(tt?.likes)}>
+                  {fmtNum(tt?.likes)}
+                </div>
+              </div>
+              <div className="px-5 py-3.5">
+                <div className="text-[11px] text-mute">Videos</div>
+                <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(tt?.videos)}>
+                  {fmtNum(tt?.videos)}
+                </div>
+              </div>
+              <div className="border-l border-line px-5 py-3.5 sm:border-l-0">
+                <div className="text-[11px] text-mute">Handle</div>
+                <div className="mt-1 truncate font-mono text-xs text-ink/85">{tt?.username || "—"}</div>
+              </div>
+            </div>
+          )}
+        </section>
       </div>
 
       <p className="mt-4 text-xs leading-relaxed text-subtle">
-        Requires a YouTube channel (with YouTube Data API v3 and Google Drive API enabled in your Google
-        Cloud project) and admin access to a Facebook Page. Personal Facebook profiles are not supported.
+        Requires a YouTube channel (YouTube Data API v3 &amp; Google Drive API), admin access to a Facebook
+        Page, or a TikTok account connected via the TikTok Content Posting API.
       </p>
     </div>
   );
