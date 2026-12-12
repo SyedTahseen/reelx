@@ -81,6 +81,19 @@ def now_utc():
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def scopes_from_token_json(tok):
+    if not tok:
+        return set()
+    try:
+        info = json.loads(tok)
+        scopes = info.get("scopes") or []
+        if isinstance(scopes, str):
+            return set(scopes.split())
+        return set(scopes)
+    except Exception:
+        return set()
+
+
 def ensure_user_migration():
     """Migrate legacy users created before approval gating and decouple legacy Drive tokens."""
     users.update_many({"status": {"$exists": False}}, {"$set": {"status": "approved"}})
@@ -119,19 +132,6 @@ def is_approved(u):
 def parse_publish_utc(raw):
     when = dt.datetime.fromisoformat(str(raw or "").replace("Z", "+00:00"))
     return when.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
-
-
-def scopes_from_token_json(tok):
-    if not tok:
-        return set()
-    try:
-        info = json.loads(tok)
-        scopes = info.get("scopes") or []
-        if isinstance(scopes, str):
-            return set(scopes.split())
-        return set(scopes)
-    except Exception:
-        return set()
 
 
 def public_yt_channel(ch):
