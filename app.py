@@ -58,6 +58,7 @@ EXT_TO_MIME = {
 }
 ADMIN_USERNAME = (E("ADMIN_USERNAME") or "").strip().lower()
 ADMIN_PASSWORD = (E("ADMIN_PASSWORD") or "").strip()
+SUPPORT_EMAIL = (E("SUPPORT_EMAIL") or "").strip()
 
 app = Flask(__name__, static_folder=None)
 app.secret_key = E("SECRET_KEY", "dev-only-change-me")
@@ -856,6 +857,11 @@ def post_json(p, owner_username=None):
     if owner_username is not None:
         out["owner_username"] = owner_username
     return out
+
+
+@app.get("/api/public/info")
+def api_public_info():
+    return jsonify({"support_email": SUPPORT_EMAIL or None})
 
 
 @app.get("/api/me")

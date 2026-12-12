@@ -11,11 +11,15 @@ import Accounts from "./pages/Accounts.jsx";
 import Admin from "./pages/Admin.jsx";
 import AdminLogin from "./pages/AdminLogin.jsx";
 import PendingAccess from "./pages/PendingAccess.jsx";
+import { DataDeletion, PrivacyPolicy, TermsOfService } from "./pages/Legal.jsx";
 import { ConfirmDialog, Logo, ToastViewport } from "./ui.jsx";
+
+const LEGAL_PATHS = new Set(["/privacy", "/privacy-policy", "/terms", "/terms-of-service", "/data-deletion"]);
 
 export default function App() {
   const { pathname } = useLocation();
   const isAdminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
+  const isLegalRoute = LEGAL_PATHS.has(pathname);
 
   const [user, setUser] = useState(undefined);
   const [posts, setPosts] = useState([]);
@@ -81,7 +85,7 @@ export default function App() {
     return () => clearInterval(t);
   }, [user?.username, isApproved, isAdminRoute, loadPosts]);
 
-  if (!isAdminRoute && user === undefined) {
+  if (!isAdminRoute && !isLegalRoute && user === undefined) {
     return (
       <div className="grid min-h-screen place-items-center bg-bg px-6">
         <div className="flex items-center gap-2.5 text-sm font-medium text-mute">
@@ -95,11 +99,17 @@ export default function App() {
   return (
     <Ctx.Provider value={{ user, setUser, posts, loadPosts, toast, confirm }}>
       <Routes>
+        <Route path="/privacy" element={<PrivacyPolicy />} />
+        <Route path="/privacy-policy" element={<Navigate to="/privacy" replace />} />
+        <Route path="/terms" element={<TermsOfService />} />
+        <Route path="/terms-of-service" element={<Navigate to="/terms" replace />} />
+        <Route path="/data-deletion" element={<DataDeletion />} />
         <Route path="/admin/login" element={<AdminLogin />} />
         <Route path="/admin" element={<Admin />} />
         <Route path="/admin/*" element={<Navigate to="/admin" replace />} />
         {!user ? (
           <>
+            <Route path="/" element={<Auth mode="login" />} />
             <Route path="/login" element={<Auth mode="login" />} />
             <Route path="/register" element={<Auth mode="register" />} />
             <Route path="*" element={<Navigate to="/login" replace />} />

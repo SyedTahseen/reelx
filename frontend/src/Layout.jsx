@@ -90,18 +90,28 @@ export default function Layout() {
 
       {/* Quiet Footer (Desktop/Tablet) */}
       <footer className="hidden border-t border-line/70 md:block">
-        <div className="mx-auto flex max-w-[1140px] items-center justify-between px-6 py-6 text-xs text-subtle lg:px-10">
+        <div className="mx-auto flex max-w-[1140px] flex-wrap items-center justify-between gap-4 px-6 py-6 text-xs text-subtle lg:px-10">
           <div className="flex items-center gap-2">
             <span className="font-medium text-mute">Reelclock</span>
             <span>·</span>
-            <span>Scheduled video publishing for YouTube, Facebook, and TikTok</span>
+            <span>Scheduled video publishing for YouTube, Facebook, Instagram, and TikTok</span>
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
             {NAV_ITEMS.map(({ to, label }) => (
               <Link key={to} to={to} className="transition-colors hover:text-ink">
                 {label}
               </Link>
             ))}
+            <span aria-hidden className="h-3 w-px bg-line" />
+            <Link to="/privacy" className="transition-colors hover:text-ink">
+              Privacy
+            </Link>
+            <Link to="/terms" className="transition-colors hover:text-ink">
+              Terms
+            </Link>
+            <Link to="/data-deletion" className="transition-colors hover:text-ink">
+              Data Deletion
+            </Link>
           </div>
         </div>
       </footer>

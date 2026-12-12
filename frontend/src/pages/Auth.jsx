@@ -219,9 +219,15 @@ export default function Auth({ mode }) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-5 text-subtle">
-            <span>YouTube Data API v3</span>
-            <span>Meta Graph API</span>
-            <span>TikTok Content Posting API</span>
+            <Link to="/privacy" className="transition-colors hover:text-ink">
+              Privacy Policy
+            </Link>
+            <Link to="/terms" className="transition-colors hover:text-ink">
+              Terms of Service
+            </Link>
+            <Link to="/data-deletion" className="transition-colors hover:text-ink">
+              Data Deletion
+            </Link>
           </div>
         </div>
       </footer>

@@ -21,6 +21,7 @@ const send = (method, body) => ({
 });
 
 export const api = {
+  publicInfo: () => req("/api/public/info"),
   me: () => req("/api/me"),
   refreshAccounts: () => req("/api/accounts/refresh", { method: "POST" }),
   removeYoutubeChannel: (channel_id) => req(`/api/accounts/youtube/${encodeURIComponent(channel_id)}`, { method: "DELETE" }),
