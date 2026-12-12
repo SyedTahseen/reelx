@@ -227,7 +227,7 @@ export default function Calendar() {
                 return (
                   <div key={p.id} className="group px-5 py-4">
                     <div className="flex items-start gap-3">
-                      <VideoTile size="sm" />
+                      <VideoTile size="sm" src={p.thumbnail_url} alt={p.title} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium text-ink">{p.title}</div>
                         <div className="mt-1 flex items-center gap-2 text-xs text-mute">

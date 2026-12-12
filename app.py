@@ -24,9 +24,19 @@ if BASE.startswith("http://"):  # allow OAuth on localhost
 os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
 
 UPLOADS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "uploads")
+THUMBS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "thumbnails")
 os.makedirs(UPLOADS, exist_ok=True)
+os.makedirs(THUMBS, exist_ok=True)
 MAX_VIDEO_BYTES = 4 * 1024 ** 3  # 4 GB
+MAX_THUMB_BYTES = 2 * 1024 * 1024  # 2 MB (YouTube custom thumbnail limit)
 VIDEO_EXT = {".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"}
+THUMB_EXT = {".jpg", ".jpeg", ".png", ".webp"}
+THUMB_MIME = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
 MIME_TO_EXT = {
     "video/mp4": ".mp4",
     "video/quicktime": ".mov",
@@ -902,10 +912,49 @@ def post_ig_targets(p):
     return []
 
 
+def thumb_signature(post_id, thumb_filename):
+    key = (app.secret_key or "postiva").encode("utf-8")
+    msg = f"{post_id}:{thumb_filename}".encode("utf-8")
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()[:24]
+
+
+def post_thumbnail_url(p):
+    tf = p.get("thumbnail_filename")
+    if not tf or not os.path.isfile(os.path.join(THUMBS, tf)):
+        return None
+    pid = str(p["_id"])
+    return f"/media/thumb/{pid}/{thumb_signature(pid, tf)}"
+
+
+def save_thumbnail_file(file_storage):
+    ext = os.path.splitext(file_storage.filename or "")[1].lower()
+    if ext not in THUMB_EXT:
+        raise ValueError("Choose a thumbnail image (JPG, PNG, or WEBP).")
+    data = file_storage.read(MAX_THUMB_BYTES + 1)
+    if not data:
+        raise ValueError("Thumbnail image is empty.")
+    if len(data) > MAX_THUMB_BYTES:
+        raise ValueError("Thumbnail image must be 2 MB or smaller.")
+    saved_name = uuid.uuid4().hex + ext
+    with open(os.path.join(THUMBS, saved_name), "wb") as fh:
+        fh.write(data)
+    return saved_name
+
+
+def remove_thumbnail_file(fname):
+    if not fname:
+        return
+    try:
+        os.remove(os.path.join(THUMBS, fname))
+    except OSError:
+        pass
+
+
 def post_json(p, owner_username=None):
     yt_targets = post_yt_targets(p)
     fb_targets = post_fb_targets(p)
     ig_targets = post_ig_targets(p)
+    thumb_url = post_thumbnail_url(p)
     out = {
         "id": str(p["_id"]),
         "user_id": p.get("user_id"),
@@ -918,6 +967,8 @@ def post_json(p, owner_username=None):
         "source": p.get("source", "upload"),
         "drive_file_id": p.get("drive_file_id"),
         "original_name": p.get("original_name") or p.get("filename") or "",
+        "thumbnail_url": thumb_url,
+        "has_thumbnail": bool(thumb_url),
         "tiktok_privacy": p.get("tiktok_privacy", "PUBLIC_TO_EVERYONE"),
         "ig_share_to_feed": bool(p.get("ig_share_to_feed", True)),
         "yt_targets": yt_targets,
@@ -931,6 +982,23 @@ def post_json(p, owner_username=None):
     if owner_username is not None:
         out["owner_username"] = owner_username
     return out
+
+
+@app.get("/media/thumb/<pid>/<sig>")
+def serve_thumbnail(pid, sig):
+    try:
+        oid = ObjectId(pid)
+    except InvalidId:
+        return err("Not found.", 404)
+    p = posts.find_one({"_id": oid}, {"thumbnail_filename": 1})
+    tf = (p or {}).get("thumbnail_filename")
+    if not tf or not hmac.compare_digest(str(sig or ""), thumb_signature(pid, tf)):
+        return err("Not found.", 404)
+    if not os.path.isfile(os.path.join(THUMBS, tf)):
+        return err("Not found.", 404)
+    resp = send_from_directory(THUMBS, tf)
+    resp.headers["Cache-Control"] = "public, max-age=86400"
+    return resp
 
 
 @app.get("/api/public/info")
@@ -1221,10 +1289,19 @@ def api_new_post():
     if dest_err:
         return err(dest_err)
 
+    thumb_file = request.files.get("thumbnail")
+    thumb_name = None
+    if thumb_file and thumb_file.filename:
+        try:
+            thumb_name = save_thumbnail_file(thumb_file)
+        except ValueError as e:
+            return err(str(e))
+
     drive_file_id = None
     if f and f.filename:
         ext = os.path.splitext(f.filename)[1].lower()
         if ext not in VIDEO_EXT:
+            remove_thumbnail_file(thumb_name)
             return err("Choose a video file (mp4, mov, avi, mkv, webm).")
         name = uuid.uuid4().hex + ext
         f.save(os.path.join(UPLOADS, name))
@@ -1238,10 +1315,13 @@ def api_new_post():
             drive_file_id = info["file_id"]
             source = "drive"
         except ValueError as e:
+            remove_thumbnail_file(thumb_name)
             return err(str(e))
         except Exception as e:
+            remove_thumbnail_file(thumb_name)
             return err(f"Google Drive check failed: {str(e)[:200]}")
     else:
+        remove_thumbnail_file(thumb_name)
         return err("Choose a video file or select one from Google Drive.")
 
     r = posts.insert_one({
@@ -1249,6 +1329,7 @@ def api_new_post():
         "filename": name,
         "original_name": orig_name,
         "drive_file_id": drive_file_id,
+        "thumbnail_filename": thumb_name,
         "source": source,
         "title": title[:100],
         "description": description,
@@ -1299,6 +1380,8 @@ def api_update_post(pid):
         plats_raw = request.form.getlist("platforms") if "platforms" in request.form else p["platforms"]
         publish_raw = request.form.get("publish_at_utc")
         new_file = request.files.get("video")
+        new_thumb = request.files.get("thumbnail")
+        remove_thumb = parse_bool_flag(request.form.get("remove_thumbnail"), default=False)
         drive_ref = (request.form.get("drive_file_id") or request.form.get("drive_url") or "").strip()
         tt_priv_raw = request.form.get("tiktok_privacy")
         ig_share_raw = request.form.get("ig_share_to_feed") if "ig_share_to_feed" in request.form else None
@@ -1327,6 +1410,8 @@ def api_update_post(pid):
         plats_raw = d.get("platforms", p["platforms"])
         publish_raw = d.get("publish_at_utc")
         new_file = None
+        new_thumb = None
+        remove_thumb = parse_bool_flag(d.get("remove_thumbnail"), default=False)
         drive_ref = str(d.get("drive_file_id") or d.get("drive_url") or "").strip()
         tt_priv_raw = d.get("tiktok_privacy")
         ig_share_raw = d.get("ig_share_to_feed") if "ig_share_to_feed" in d else None
@@ -1383,11 +1468,25 @@ def api_update_post(pid):
     if ig_share_raw is not None:
         updates["ig_share_to_feed"] = parse_bool_flag(ig_share_raw, default=True)
 
+    old_thumb = None
+    new_thumb_name = None
+    if new_thumb and new_thumb.filename:
+        try:
+            new_thumb_name = save_thumbnail_file(new_thumb)
+        except ValueError as e:
+            return err(str(e))
+        old_thumb = p.get("thumbnail_filename")
+        updates["thumbnail_filename"] = new_thumb_name
+    elif remove_thumb:
+        old_thumb = p.get("thumbnail_filename")
+        updates["thumbnail_filename"] = None
+
     old_filename = None
     video_replaced = False
     if new_file and new_file.filename:
         ext = os.path.splitext(new_file.filename)[1].lower()
         if ext not in VIDEO_EXT:
+            remove_thumbnail_file(new_thumb_name)
             return err("Choose a video file (mp4, mov, avi, mkv, webm).")
         saved_name = uuid.uuid4().hex + ext
         new_file.save(os.path.join(UPLOADS, saved_name))
@@ -1401,8 +1500,10 @@ def api_update_post(pid):
         try:
             info = inspect_drive_video(u, drive_ref)
         except ValueError as e:
+            remove_thumbnail_file(new_thumb_name)
             return err(str(e))
         except Exception as e:
+            remove_thumbnail_file(new_thumb_name)
             return err(f"Google Drive check failed: {str(e)[:200]}")
         old_filename = p.get("filename")
         updates["filename"] = None
@@ -1420,6 +1521,7 @@ def api_update_post(pid):
         return_document=ReturnDocument.AFTER,
     )
     if not updated:
+        remove_thumbnail_file(new_thumb_name)
         return err("Video status changed while editing.", 409)
 
     if old_filename and old_filename != updates.get("filename"):
@@ -1427,6 +1529,8 @@ def api_update_post(pid):
             os.remove(os.path.join(UPLOADS, old_filename))
         except OSError:
             pass
+    if old_thumb and old_thumb != updates.get("thumbnail_filename"):
+        remove_thumbnail_file(old_thumb)
 
     return jsonify(post_json(updated))
 
@@ -1444,6 +1548,7 @@ def api_delete_post(pid):
             os.remove(os.path.join(UPLOADS, p["filename"]))
         except OSError:
             pass
+    remove_thumbnail_file(p.get("thumbnail_filename"))
     posts.delete_one({"_id": p["_id"]})
     return jsonify(ok=True)
 
@@ -1655,6 +1760,7 @@ def api_admin_delete_user(uid):
                 os.remove(os.path.join(UPLOADS, p["filename"]))
             except OSError:
                 pass
+        remove_thumbnail_file(p.get("thumbnail_filename"))
     posts.delete_many({"user_id": uid})
     users.delete_one({"_id": oid})
     return jsonify(ok=True)
@@ -1703,6 +1809,7 @@ def api_admin_delete_post(pid):
             os.remove(os.path.join(UPLOADS, p["filename"]))
         except OSError:
             pass
+    remove_thumbnail_file(p.get("thumbnail_filename"))
     posts.delete_one({"_id": oid})
     return jsonify(ok=True)
 
@@ -1903,7 +2010,21 @@ def upload_youtube(u, p, channel_id=None):
     req, resp = yt.videos().insert(part="snippet,status", body=body, media_body=media), None
     while resp is None:
         _, resp = req.next_chunk()
-    return "https://youtu.be/" + resp["id"]
+    video_id = resp["id"]
+    tf = p.get("thumbnail_filename")
+    if tf:
+        thumb_path = os.path.join(THUMBS, tf)
+        if os.path.isfile(thumb_path):
+            t_ext = os.path.splitext(tf)[1].lower()
+            t_mime = THUMB_MIME.get(t_ext, "image/jpeg")
+            try:
+                yt.thumbnails().set(
+                    videoId=video_id,
+                    media_body=MediaFileUpload(thumb_path, mimetype=t_mime, resumable=False),
+                ).execute()
+            except Exception as exc:
+                app.logger.warning("YouTube thumbnail upload skipped for %s: %s", video_id, exc)
+    return "https://youtu.be/" + video_id
 
 
 # ---------- Facebook Page ----------
@@ -1950,11 +2071,32 @@ def upload_facebook(u, p, page_id=None):
     pg = get_fb_page_entry(u, page_id=pid, strict=bool(pid))
     if not pg or not pg.get("access_token"):
         raise RuntimeError("Selected Facebook Page is no longer connected.")
-    with open(os.path.join(UPLOADS, p["filename"]), "rb") as fh:
-        r = requests.post(f"https://graph-video.facebook.com/{FB_API}/{pg['id']}/videos",
-                          data={"access_token": pg["access_token"], "title": p["title"],
-                                "description": p.get("description", "")},
-                          files={"source": fh}, timeout=3600).json()
+    video_path = os.path.join(UPLOADS, p["filename"])
+    fb_url = f"https://graph-video.facebook.com/{FB_API}/{pg['id']}/videos"
+    payload = {
+        "access_token": pg["access_token"],
+        "title": p["title"],
+        "description": p.get("description", ""),
+    }
+    tf = p.get("thumbnail_filename")
+    thumb_path = os.path.join(THUMBS, tf) if tf else None
+    r = None
+    if thumb_path and os.path.isfile(thumb_path):
+        t_ext = os.path.splitext(tf)[1].lower()
+        t_mime = THUMB_MIME.get(t_ext, "image/jpeg")
+        with open(video_path, "rb") as fh, open(thumb_path, "rb") as tfh:
+            r = requests.post(
+                fb_url,
+                data=payload,
+                files={"source": fh, "thumb": (tf, tfh, t_mime)},
+                timeout=3600,
+            ).json()
+        if "id" not in r:
+            app.logger.warning("Facebook upload with thumbnail failed, retrying without thumbnail: %s", r)
+            r = None
+    if r is None:
+        with open(video_path, "rb") as fh:
+            r = requests.post(fb_url, data=payload, files={"source": fh}, timeout=3600).json()
     if "id" not in r:
         raise RuntimeError(r.get("error", {}).get("message", str(r)))
     return "https://facebook.com/" + r["id"]
@@ -2061,18 +2203,22 @@ def upload_instagram(u, p, ig_id=None):
 
     g_url = f"https://graph.facebook.com/{FB_API}"
 
-    # Step 1: Create a resumable Reels media container
-    init_resp = requests.post(
-        f"{g_url}/{acct['id']}/media",
-        data={
-            "media_type": "REELS",
-            "upload_type": "resumable",
-            "caption": caption,
-            "share_to_feed": share_to_feed,
-            "access_token": token,
-        },
-        timeout=30,
-    ).json()
+    # Step 1: Create a resumable Reels media container (with custom cover_url when available over HTTPS)
+    init_data = {
+        "media_type": "REELS",
+        "upload_type": "resumable",
+        "caption": caption,
+        "share_to_feed": share_to_feed,
+        "access_token": token,
+    }
+    thumb_rel = post_thumbnail_url(p)
+    if thumb_rel and BASE.startswith("https://"):
+        init_data["cover_url"] = BASE + thumb_rel
+    init_resp = requests.post(f"{g_url}/{acct['id']}/media", data=init_data, timeout=30).json()
+    if not init_resp.get("id") and "cover_url" in init_data:
+        app.logger.warning("Instagram container init with cover_url failed, retrying without cover_url: %s", init_resp)
+        init_data.pop("cover_url", None)
+        init_resp = requests.post(f"{g_url}/{acct['id']}/media", data=init_data, timeout=30).json()
     container_id = init_resp.get("id")
     if not container_id:
         msg = (init_resp.get("error") or {}).get("message") or str(init_resp)

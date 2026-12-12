@@ -58,7 +58,7 @@ function QueueRow({ p, reload, onEdit }) {
   return (
     <article className="group flex flex-col gap-3 border-t border-line px-4 py-4 transition-colors duration-150 first:border-0 hover:bg-elev/35 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
       <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center">
-        <VideoTile />
+        <VideoTile src={p.thumbnail_url} alt={p.title} />
 
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium text-ink">{p.title}</div>

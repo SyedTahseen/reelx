@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, Check, FileVideo, HardDrive, Loader2, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, Check, FileVideo, HardDrive, ImagePlus, Loader2, Trash2, Upload, X } from "lucide-react";
 import { api, updatePostForm } from "../api.js";
 import { useApp } from "../ctx.js";
 import { FB, IG, TT, YT } from "../ui.jsx";
@@ -7,6 +7,14 @@ import DrivePicker from "./DrivePicker.jsx";
 
 const p2 = (n) => String(n).padStart(2, "0");
 const ALLOWED_EXT = [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"];
+const ALLOWED_THUMB_EXT = [".jpg", ".jpeg", ".png", ".webp"];
+const MAX_THUMB_BYTES = 2 * 1024 * 1024;
+
+function formatBytes(b) {
+  if (!Number.isFinite(b) || b <= 0) return "";
+  if (b >= 1048576) return `${(b / 1048576).toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(b / 1024))} KB`;
+}
 
 function toLocalDate(d) {
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
@@ -64,9 +72,22 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
   const [replaceMode, setReplaceMode] = useState("keep"); // "keep" | "upload" | "drive"
   const [file, setFile] = useState(null);
   const [driveFile, setDriveFile] = useState(null);
+  const [thumbFile, setThumbFile] = useState(null);
+  const [thumbPreviewUrl, setThumbPreviewUrl] = useState(null);
+  const [removeThumb, setRemoveThumb] = useState(false);
   const [pct, setPct] = useState(null);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+
+  useEffect(() => {
+    if (!thumbFile) {
+      setThumbPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(thumbFile);
+    setThumbPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [thumbFile]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -103,6 +124,23 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
     setFile(v);
   };
 
+  const pickThumb = (img) => {
+    if (!img) return;
+    const dot = img.name.lastIndexOf(".");
+    const ext = dot >= 0 ? img.name.slice(dot).toLowerCase() : "";
+    if (!ALLOWED_THUMB_EXT.includes(ext)) {
+      setErr("Unsupported thumbnail format. Choose JPG, PNG, or WEBP.");
+      return;
+    }
+    if (img.size > MAX_THUMB_BYTES) {
+      setErr("Thumbnail must be 2 MB or smaller.");
+      return;
+    }
+    setErr("");
+    setThumbFile(img);
+    setRemoveThumb(false);
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     setErr("");
@@ -121,7 +159,8 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
 
     setSaving(true);
     try {
-      if (replaceMode === "upload" && file) {
+      const needsMultipart = (replaceMode === "upload" && file) || Boolean(thumbFile);
+      if (needsMultipart) {
         const fd = new FormData();
         fd.append("title", title.trim());
         fd.append("description", description);
@@ -132,7 +171,16 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
         if (selectedIgIds.length > 0) fd.append("ig_share_to_feed", igShareToFeed ? "true" : "false");
         if (tiktokOn) fd.append("tiktok_privacy", tiktokPrivacy);
         fd.append("publish_at_utc", when.toISOString());
-        fd.append("video", file);
+        if (replaceMode === "upload" && file) {
+          fd.append("video", file);
+        } else if (replaceMode === "drive" && driveFile) {
+          fd.append("drive_file_id", driveFile.id);
+        }
+        if (thumbFile) {
+          fd.append("thumbnail", thumbFile);
+        } else if (removeThumb) {
+          fd.append("remove_thumbnail", "true");
+        }
         setPct(0);
         await updatePostForm(post.id, fd, setPct);
       } else {
@@ -154,6 +202,9 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
         if (replaceMode === "drive" && driveFile) {
           payload.drive_file_id = driveFile.id;
         }
+        if (removeThumb) {
+          payload.remove_thumbnail = true;
+        }
         await api.updatePost(post.id, payload);
       }
       await onSaved();
@@ -165,6 +216,8 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
       setSaving(false);
     }
   };
+
+  const effectiveThumbUrl = thumbPreviewUrl || (!removeThumb ? post.thumbnail_url : null);
 
   const busy = saving;
 
@@ -721,6 +774,93 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
                 onSelect={setDriveFile}
                 disabled={busy}
               />
+            )}
+          </div>
+
+          {/* Custom Thumbnail */}
+          <div className="border-t border-line pt-4">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <span className="lbl mb-0">Custom thumbnail</span>
+              <span className="font-mono text-[10px] text-subtle">JPG, PNG, WEBP · 2 MB max</span>
+            </div>
+
+            {effectiveThumbUrl ? (
+              <div className="flex items-center gap-3 rounded-lg border border-line bg-bg p-2.5">
+                <img
+                  src={effectiveThumbUrl}
+                  alt="Video thumbnail"
+                  className="h-12 w-20 shrink-0 rounded border border-line bg-black object-cover"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-medium text-ink">
+                    {thumbFile ? thumbFile.name : "Current custom thumbnail"}
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-mute">
+                    {thumbFile ? formatBytes(thumbFile.size) : "YouTube, Facebook & Instagram"}
+                  </div>
+                </div>
+                {!busy && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <label className="cursor-pointer rounded border border-line bg-panel px-2 py-1 text-[11px] font-medium text-ink transition-colors hover:border-subtle">
+                      Replace
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={(e) => {
+                          pickThumb(e.target.files?.[0]);
+                          e.target.value = "";
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setThumbFile(null);
+                        setRemoveThumb(true);
+                      }}
+                      aria-label="Remove thumbnail"
+                      className="rounded p-1.5 text-mute transition-colors hover:text-bad"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="relative flex items-center gap-3 rounded-lg border border-dashed border-line bg-bg px-3.5 py-3 transition-colors hover:border-subtle">
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={busy}
+                    onChange={(e) => {
+                      pickThumb(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                  <div className="grid h-9 w-14 shrink-0 place-items-center rounded border border-line bg-panel text-mute">
+                    <ImagePlus size={15} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-medium text-ink">Upload custom thumbnail</div>
+                    <div className="text-[11px] text-mute">Applies to YouTube, Facebook &amp; Instagram Reels</div>
+                  </div>
+                </div>
+                {removeThumb && post.thumbnail_url && !busy && (
+                  <div className="flex items-center justify-between text-[11px] text-mute">
+                    <span>Current thumbnail will be removed when you save.</span>
+                    <button
+                      type="button"
+                      onClick={() => setRemoveThumb(false)}
+                      className="font-medium text-ink underline underline-offset-2"
+                    >
+                      Keep current
+                    </button>
+                  </div>
+                )}
+              </div>
             )}
           </div>
 

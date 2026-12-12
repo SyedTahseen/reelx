@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { AlertCircle, Check, FileVideo, HardDrive, Loader2, Trash2, Upload } from "lucide-react";
+import { AlertCircle, Camera, Check, FileVideo, HardDrive, ImagePlus, Loader2, Trash2, Upload } from "lucide-react";
 import { createPost } from "../api.js";
 import { useApp } from "../ctx.js";
 import { FB, IG, PageHead, Play, TT, YT } from "../ui.jsx";
@@ -8,6 +8,14 @@ import DrivePicker from "../components/DrivePicker.jsx";
 
 const p2 = (n) => String(n).padStart(2, "0");
 const ALLOWED_EXT = [".mp4", ".mov", ".avi", ".mkv", ".webm", ".m4v"];
+const ALLOWED_THUMB_EXT = [".jpg", ".jpeg", ".png", ".webp"];
+const MAX_THUMB_BYTES = 2 * 1024 * 1024;
+
+function formatBytes(b) {
+  if (!Number.isFinite(b) || b <= 0) return "";
+  if (b >= 1048576) return `${(b / 1048576).toFixed(2)} MB`;
+  return `${Math.max(1, Math.round(b / 1024))} KB`;
+}
 
 function formatDateInput(d) {
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
@@ -81,6 +89,10 @@ export default function NewVideo() {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [duration, setDuration] = useState(null);
   const [dragOver, setDragOver] = useState(false);
+  const [thumbFile, setThumbFile] = useState(null);
+  const [thumbPreviewUrl, setThumbPreviewUrl] = useState(null);
+  const [thumbDragOver, setThumbDragOver] = useState(false);
+  const videoRef = useRef(null);
   const ytChannels = useMemo(
     () => (user.yt_channels?.length ? user.yt_channels : user.yt_channel ? [user.yt_channel] : []),
     [user.yt_channels, user.yt_channel]
@@ -132,6 +144,16 @@ export default function NewVideo() {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  useEffect(() => {
+    if (!thumbFile) {
+      setThumbPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(thumbFile);
+    setThumbPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [thumbFile]);
+
   const setField = (k) => (e) => setF((prev) => ({ ...prev, [k]: e.target.value }));
   const toggleYtId = (id) =>
     setSelectedYtIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -157,6 +179,55 @@ export default function NewVideo() {
     if (!f.title.trim()) {
       setF((prev) => ({ ...prev, title: v.name.replace(/\.[^.]+$/, "").slice(0, 100) }));
     }
+  };
+
+  const acceptThumb = (img) => {
+    if (!img) return;
+    const dot = img.name.lastIndexOf(".");
+    const ext = dot >= 0 ? img.name.slice(dot).toLowerCase() : "";
+    if (!ALLOWED_THUMB_EXT.includes(ext)) {
+      setErr("Unsupported thumbnail format. Choose JPG, PNG, or WEBP.");
+      return;
+    }
+    if (img.size > MAX_THUMB_BYTES) {
+      setErr("Thumbnail must be 2 MB or smaller.");
+      return;
+    }
+    setErr("");
+    setThumbFile(img);
+  };
+
+  const captureVideoFrame = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth || !v.videoHeight) {
+      setErr("Play or load the video first to capture a frame.");
+      return;
+    }
+    const maxW = 1280;
+    const scale = v.videoWidth > maxW ? maxW / v.videoWidth : 1;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(v.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(v.videoHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          setErr("Could not capture a frame from this video.");
+          return;
+        }
+        if (blob.size > MAX_THUMB_BYTES) {
+          setErr("Captured frame exceeded 2 MB. Try uploading a compressed thumbnail image.");
+          return;
+        }
+        setErr("");
+        setThumbFile(new File([blob], "frame-thumbnail.jpg", { type: "image/jpeg" }));
+        toast("Captured current frame as thumbnail.");
+      },
+      "image/jpeg",
+      0.9
+    );
   };
 
   const handleDriveSelect = (item) => {
@@ -201,6 +272,9 @@ export default function NewVideo() {
       fd.append("video", file);
     } else {
       fd.append("drive_file_id", driveFile.id);
+    }
+    if (thumbFile) {
+      fd.append("thumbnail", thumbFile);
     }
     fd.append("title", f.title.trim());
     fd.append("description", f.description);
@@ -252,21 +326,46 @@ export default function NewVideo() {
       {/* Left Preview & Summary */}
       <div className="order-3 min-w-0 space-y-4 lg:col-span-5 lg:col-start-1 lg:row-start-2">
         <section className="panel p-5">
-          <div className="mb-3 flex items-center justify-between">
+          <div className="mb-3 flex items-center justify-between gap-2">
             <span className="eyebrow">Preview</span>
-            {activeDuration && (
-              <span className="font-mono text-[11px] text-mute">{formatDuration(activeDuration)}</span>
-            )}
+            <div className="flex items-center gap-2">
+              {sourceMode === "upload" && previewUrl && duration && !busy && (
+                <button
+                  type="button"
+                  onClick={captureVideoFrame}
+                  className="inline-flex items-center gap-1 rounded border border-line bg-bg px-2 py-0.5 text-[11px] font-medium text-mute transition-colors hover:border-subtle hover:text-ink"
+                >
+                  <Camera size={11} />
+                  Capture frame
+                </button>
+              )}
+              {activeDuration && (
+                <span className="font-mono text-[11px] text-mute">{formatDuration(activeDuration)}</span>
+              )}
+            </div>
           </div>
 
           {sourceMode === "upload" && previewUrl ? (
             <div className="overflow-hidden rounded-lg border border-line bg-black">
               <video
+                ref={videoRef}
                 src={previewUrl}
+                poster={thumbPreviewUrl || undefined}
                 controls
                 onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
                 className="aspect-video w-full object-contain"
               />
+            </div>
+          ) : thumbPreviewUrl ? (
+            <div className="relative overflow-hidden rounded-lg border border-line bg-black">
+              <img
+                src={thumbPreviewUrl}
+                alt="Custom thumbnail preview"
+                className="aspect-video w-full object-cover"
+              />
+              <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded bg-black/75 px-2 py-0.5 font-mono text-[10px] text-white">
+                <ImagePlus size={11} /> Custom thumbnail
+              </span>
             </div>
           ) : sourceMode === "drive" && driveFile?.thumbnail ? (
             <div className="relative overflow-hidden rounded-lg border border-line bg-black">
@@ -294,6 +393,20 @@ export default function NewVideo() {
                     <span className="text-xs">No video selected</span>
                   </>
                 )}
+              </div>
+            </div>
+          )}
+
+          {sourceMode === "upload" && previewUrl && thumbPreviewUrl && (
+            <div className="mt-3 flex items-center gap-2.5 rounded-lg border border-line bg-bg px-2.5 py-2">
+              <img
+                src={thumbPreviewUrl}
+                alt="Custom thumbnail"
+                className="h-9 w-16 shrink-0 rounded border border-line object-cover"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-medium text-ink">Custom thumbnail attached</div>
+                <div className="truncate font-mono text-[10px] text-mute">{thumbFile?.name}</div>
               </div>
             </div>
           )}
@@ -475,6 +588,104 @@ export default function NewVideo() {
                   disabled={busy}
                   light
                 />
+              )}
+            </div>
+
+            {/* Custom Thumbnail (Optional) */}
+            <div className="mt-5">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="lbl mb-0">Custom thumbnail (optional)</span>
+                {sourceMode === "upload" && previewUrl && duration && !busy && (
+                  <button
+                    type="button"
+                    onClick={captureVideoFrame}
+                    className="inline-flex items-center gap-1 rounded-md border border-[#d7dbe3] bg-[#f9fafb] px-2 py-0.5 text-[11px] font-medium text-[#4b5563] transition-colors hover:border-[#0f1014] hover:text-[#0f1014]"
+                  >
+                    <Camera size={11} />
+                    Use current frame
+                  </button>
+                )}
+              </div>
+
+              {!thumbFile ? (
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!busy) setThumbDragOver(true);
+                  }}
+                  onDragLeave={() => setThumbDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setThumbDragOver(false);
+                    if (!busy && e.dataTransfer.files?.[0]) acceptThumb(e.dataTransfer.files[0]);
+                  }}
+                  className={`relative flex items-center gap-3 rounded-lg border border-dashed px-3.5 py-3 transition-colors duration-150 ${
+                    thumbDragOver
+                      ? "border-[#0f1014] bg-[#f3f5f8]"
+                      : "border-[#cbd2dd] bg-[#f9fafb] hover:border-[#666c78]"
+                  }`}
+                >
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    aria-label="Custom thumbnail"
+                    disabled={busy}
+                    onChange={(e) => {
+                      acceptThumb(e.target.files?.[0]);
+                      e.target.value = "";
+                    }}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  />
+                  <div className="grid h-10 w-16 shrink-0 place-items-center rounded border border-[#d7dbe3] bg-white text-[#4b5563]">
+                    <ImagePlus size={16} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-medium text-[#0f1014]">
+                      {thumbDragOver ? "Release to attach thumbnail" : "Upload cover image"}
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-[#666c78]">
+                      JPG, PNG, WEBP · 2 MB max · YouTube, Facebook &amp; Instagram
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] p-2.5">
+                  <img
+                    src={thumbPreviewUrl}
+                    alt="Selected thumbnail"
+                    className="h-12 w-20 shrink-0 rounded border border-[#d7dbe3] bg-black object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-medium text-[#0f1014]">{thumbFile.name}</div>
+                    <div className="mt-0.5 font-mono text-[11px] text-[#666c78]">
+                      {formatBytes(thumbFile.size)} · YouTube, Facebook &amp; Instagram
+                    </div>
+                  </div>
+                  {!busy && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <label className="cursor-pointer rounded border border-[#d7dbe3] bg-white px-2 py-1 text-[11px] font-medium text-[#0f1014] transition-colors hover:border-[#0f1014]">
+                        Replace
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          onChange={(e) => {
+                            acceptThumb(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setThumbFile(null)}
+                        aria-label="Remove thumbnail"
+                        className="rounded p-1.5 text-[#666c78] transition-colors hover:bg-red-50 hover:text-red-600"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 

@@ -533,7 +533,7 @@ function AdminPostRow({ p, onRefresh }) {
   return (
     <article className="group flex flex-col gap-3 border-t border-line px-4 py-4 transition-colors duration-150 first:border-0 hover:bg-elev/30 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
       <div className="flex min-w-0 flex-1 items-start gap-3.5 sm:items-center">
-        <VideoTile size="sm" />
+        <VideoTile size="sm" src={p.thumbnail_url} alt={p.title} />
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, Info, Play as PlayIcon, X } from "lucide-react";
 
 export const fmt = (
@@ -99,13 +99,27 @@ export const Play = ({ size = 14 }) => (
   <PlayIcon size={size} className="translate-x-[1px] fill-current" aria-hidden="true" />
 );
 
-export function VideoTile({ size = "md" }) {
+export function VideoTile({ size = "md", src = null, alt = "" }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [src]);
   const dims = size === "sm" ? "h-10 w-16 rounded-md" : "h-12 w-20 rounded-lg sm:h-[52px] sm:w-[88px]";
   return (
     <div
-      className={`grid flex-none place-items-center border border-line bg-[#181a20] text-mute transition-colors duration-150 group-hover:border-[#343742] group-hover:text-ink ${dims}`}
+      className={`relative grid flex-none place-items-center overflow-hidden border border-line bg-[#181a20] text-mute transition-colors duration-150 group-hover:border-[#343742] group-hover:text-ink ${dims}`}
     >
-      <Play size={size === "sm" ? 11 : 13} />
+      {src && !broken ? (
+        <img
+          src={src}
+          alt={alt}
+          loading="lazy"
+          onError={() => setBroken(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <Play size={size === "sm" ? 11 : 13} />
+      )}
     </div>
   );
 }
