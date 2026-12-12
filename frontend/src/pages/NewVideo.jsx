@@ -960,7 +960,7 @@ export default function NewVideo() {
             {importingDrive && (
               <div className="mt-5 flex items-center gap-2.5 rounded-lg border border-[#d7dbe3] bg-[#f8f9fb] px-3.5 py-3 text-xs font-medium text-[#0f1014]">
                 <Loader2 size={14} className="animate-spin" />
-                <span>Importing video from Google Drive and scheduling…</span>
+                <span>Verifying Google Drive file and scheduling…</span>
               </div>
             )}
 
@@ -968,7 +968,7 @@ export default function NewVideo() {
               {importingDrive ? (
                 <>
                   <Loader2 size={15} className="animate-spin" />
-                  Importing from Drive…
+                  Scheduling…
                 </>
               ) : pct !== null ? (
                 <>

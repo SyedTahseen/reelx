@@ -85,6 +85,15 @@ export const TT = ({ s = 16 }) => (
   </svg>
 );
 
+export const GD = ({ s = 16 }) => (
+  <svg width={s} height={s} viewBox="0 0 24 24" aria-label="Google Drive" className="shrink-0">
+    <path d="M8.2 3.5h7.6l6.7 11.6-3.8 6.4H5.3l-3.8-6.4L8.2 3.5z" fill="none" />
+    <path d="M8.5 3.5h7l6.5 11.2h-7L8.5 3.5z" fill="#ffba00" />
+    <path d="M8.5 3.5 2 14.7l3.5 6 6.5-11.2-3.5-6z" fill="#00ac47" />
+    <path d="M5.5 20.7h13l3.5-6h-13l-3.5 6z" fill="#2684fc" />
+  </svg>
+);
+
 export const Play = ({ size = 14 }) => (
   <PlayIcon size={size} className="translate-x-[1px] fill-current" aria-hidden="true" />
 );

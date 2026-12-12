@@ -59,14 +59,12 @@ export default function DrivePicker({ selected, onSelect, disabled = false, ligh
     return (
       <div className={`rounded-lg border ${borderCls} ${subtleBg} p-4 text-center`}>
         <HardDrive size={18} className={`mx-auto ${mutedText}`} />
-        <p className={`mt-2 text-[13px] font-medium ${primaryText}`}>
-          {user.youtube ? "Reconnect Google to enable Google Drive" : "Connect Google Drive"}
-        </p>
+        <p className={`mt-2 text-[13px] font-medium ${primaryText}`}>Connect Google Drive</p>
         <p className={`mt-1 text-xs ${mutedText}`}>
           Grant read-only Drive access to browse and schedule videos directly from your Drive.
         </p>
-        <a href="/connect/google" className="btn btn-sm mt-3.5">
-          {user.youtube ? "Reconnect Google" : "Connect Google Drive"}
+        <a href="/connect/drive" className="btn btn-sm mt-3.5">
+          Connect Google Drive
         </a>
       </div>
     );
@@ -84,6 +82,7 @@ export default function DrivePicker({ selected, onSelect, disabled = false, ligh
             <span>Google Drive</span>
             {selected.size > 0 && <span>· {fmtBytes(selected.size)}</span>}
             {selected.duration_sec && <span>· {fmtDur(selected.duration_sec)}</span>}
+            <span>· Fetched at publish time</span>
           </div>
         </div>
         {!disabled && (

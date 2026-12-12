@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowUpRight, HardDrive, Loader2, Pencil, Plus, RotateCw, Search, Trash2, X } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, IG, PageHead, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
+import { Badge, FB, fmt, GD, IG, PageHead, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
 import EditVideoModal from "../components/EditVideoModal.jsx";
 
 const ACTIVE = ["scheduled", "posting"];
@@ -525,7 +525,6 @@ export default function Dashboard() {
                         : [
                             yt?.handle,
                             yt?.subscribers != null ? `${fmtCompact(yt.subscribers)} subs` : null,
-                            user.drive ? "Drive ready" : null,
                           ]
                             .filter(Boolean)
                             .join(" · ") || "Channel connected"
@@ -678,6 +677,37 @@ export default function Dashboard() {
                   <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
                 ) : (
                   <a href="/connect/tiktok" className="btn-ghost btn-sm shrink-0">
+                    Connect
+                  </a>
+                )}
+              </div>
+
+              {/* Google Drive Row */}
+              <div className="flex items-center gap-3 px-5 py-3.5">
+                {user.drive && user.drive_account?.avatar ? (
+                  <img
+                    src={user.drive_account.avatar}
+                    alt={user.drive_account.name || "Google Drive"}
+                    referrerPolicy="no-referrer"
+                    className="h-8 w-8 shrink-0 rounded-full border border-line object-cover"
+                  />
+                ) : (
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-bg">
+                    <GD s={15} />
+                  </span>
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-medium text-ink">Google Drive</div>
+                  <div className="truncate text-xs text-mute">
+                    {user.drive
+                      ? user.drive_account?.email || user.drive_account?.name || "Connected"
+                      : "Not connected"}
+                  </div>
+                </div>
+                {user.drive ? (
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-ok" title="Connected" />
+                ) : (
+                  <a href="/connect/drive" className="btn-ghost btn-sm shrink-0">
                     Connect
                   </a>
                 )}

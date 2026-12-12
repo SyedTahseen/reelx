@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AlertCircle, ArrowUpRight, CheckCircle2, HardDrive, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { AlertCircle, ArrowUpRight, CheckCircle2, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, IG, PageHead, TT, YT } from "../ui.jsx";
+import { Badge, FB, fmt, GD, IG, PageHead, TT, YT } from "../ui.jsx";
 
 function fmtNum(n) {
   if (n === null || n === undefined) return "—";
@@ -13,6 +13,14 @@ function fmtNum(n) {
 function fmtExact(n) {
   if (n === null || n === undefined) return "";
   return Intl.NumberFormat().format(n);
+}
+
+function fmtStorage(bytes) {
+  if (bytes === null || bytes === undefined) return "—";
+  if (bytes >= 1099511627776) return `${(bytes / 1099511627776).toFixed(2)} TB`;
+  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(1)} GB`;
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(0)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
 export default function Accounts() {
@@ -30,13 +38,14 @@ export default function Accounts() {
     else if (errorMsg) toast(errorMsg, "error");
   }, [connectedMsg, errorMsg, toast]);
 
-  // Auto-fetch channel details once if connected but not yet cached
+  // Auto-fetch channel & Drive details once if connected but not yet cached
   useEffect(() => {
     if (autoRefreshed.current) return;
     const needsYt = user.youtube && user.yt_read && !user.yt_channel;
+    const needsDrive = user.drive && !user.drive_account;
     const needsFb = user.facebook && !user.fb_page;
     const needsTt = user.tiktok && !user.tiktok_profile;
-    if (needsYt || needsFb || needsTt) {
+    if (needsYt || needsDrive || needsFb || needsTt) {
       autoRefreshed.current = true;
       api.refreshAccounts().then(setUser).catch(() => {});
     }
@@ -100,6 +109,7 @@ export default function Accounts() {
 
   const yt = user.yt_channel;
   const ytChannels = user.yt_channels?.length ? user.yt_channels : yt ? [yt] : [];
+  const driveAcct = user.drive_account;
   const fb = user.fb_page;
   const fbPages = user.fb_pages?.length ? user.fb_pages : fb ? [fb] : [];
   const igAccounts = user.ig_accounts || [];
@@ -117,7 +127,7 @@ export default function Accounts() {
         title="Accounts & channels"
         sub="Manage your Postiva account, connected publishing channels, and Google Drive access."
       >
-        {(user.youtube || user.facebook || user.instagram || user.tiktok) && (
+        {(user.youtube || user.drive || user.facebook || user.instagram || user.tiktok) && (
           <button
             type="button"
             disabled={refreshing}
@@ -195,7 +205,7 @@ export default function Accounts() {
 
       {/* Channel Panels */}
       <div className="space-y-5">
-        {/* YouTube & Google Drive */}
+        {/* YouTube */}
         <section className="panel overflow-hidden">
           <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
             <div className="flex min-w-0 items-center gap-4">
@@ -228,14 +238,7 @@ export default function Accounts() {
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mute">
                   {user.youtube ? (
                     ytChannels.length > 1 ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <span>Choose any combination of channels when scheduling a video.</span>
-                        {user.drive && (
-                          <span className="inline-flex items-center gap-1 text-ok">
-                            · <HardDrive size={11} /> Drive ready
-                          </span>
-                        )}
-                      </span>
+                      <span>Choose any combination of channels when scheduling a video.</span>
                     ) : (
                       <>
                         {yt?.handle && <span className="font-mono">{yt.handle}</span>}
@@ -253,7 +256,7 @@ export default function Accounts() {
                       </>
                     )
                   ) : (
-                    <span>Connect Google to publish to YouTube and import videos from Google Drive.</span>
+                    <span>Connect one or more YouTube channels to schedule and publish videos.</span>
                   )}
                 </div>
               </div>
@@ -262,9 +265,9 @@ export default function Accounts() {
             <div className="flex shrink-0 flex-wrap items-center gap-2">
               {user.youtube ? (
                 <>
-                  {(!user.drive || !user.yt_read) ? (
+                  {!user.yt_read ? (
                     <a href="/connect/google" className="btn btn-sm">
-                      Reconnect for Drive &amp; stats
+                      Reconnect for stats
                     </a>
                   ) : (
                     <a href="/connect/google" className="btn-secondary btn-sm">
@@ -284,14 +287,14 @@ export default function Accounts() {
                 </>
               ) : (
                 <a href="/connect/google" className="btn btn-sm w-full sm:w-auto">
-                  Connect YouTube &amp; Drive
+                  Connect YouTube
                 </a>
               )}
             </div>
           </div>
 
           {user.youtube && ytChannels.length === 1 && (
-            <div className="grid grid-cols-2 divide-y divide-line border-t border-line bg-bg/40 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+            <div className="grid grid-cols-2 divide-y divide-line border-t border-line bg-bg/40 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
               <div className="px-5 py-3.5">
                 <div className="text-[11px] text-mute">Subscribers</div>
                 <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(yt?.subscribers)}>
@@ -304,17 +307,10 @@ export default function Accounts() {
                   {fmtNum(yt?.videos)}
                 </div>
               </div>
-              <div className="px-5 py-3.5">
+              <div className="col-span-2 px-5 py-3.5 sm:col-span-1">
                 <div className="text-[11px] text-mute">Total views</div>
                 <div className="mt-1 font-mono text-sm font-medium text-ink" title={fmtExact(yt?.views)}>
                   {fmtNum(yt?.views)}
-                </div>
-              </div>
-              <div className="border-l border-line px-5 py-3.5 sm:border-l-0">
-                <div className="text-[11px] text-mute">Google Drive</div>
-                <div className="mt-1 flex items-center gap-1.5 text-xs font-medium text-ink">
-                  <HardDrive size={12} className={user.drive ? "text-ok" : "text-subtle"} />
-                  <span>{user.drive ? "Enabled" : "Reconnect needed"}</span>
                 </div>
               </div>
             </div>
@@ -349,7 +345,6 @@ export default function Accounts() {
                             ch.handle,
                             ch.subscribers != null ? `${fmtNum(ch.subscribers)} subs` : null,
                             ch.videos != null ? `${fmtNum(ch.videos)} videos` : null,
-                            ch.drive ? "Drive" : null,
                           ]
                             .filter(Boolean)
                             .join(" · ") || "Authorized channel"}
@@ -802,12 +797,102 @@ export default function Accounts() {
             </div>
           )}
         </section>
+        {/* Google Drive (Independent Media Source) */}
+        <div className="pt-2">
+          <div className="eyebrow mb-3">Media source</div>
+          <section className="panel overflow-hidden">
+            <div className="flex flex-col justify-between gap-4 px-5 py-5 sm:flex-row sm:items-center sm:px-6">
+              <div className="flex min-w-0 items-center gap-4">
+                {user.drive && driveAcct?.avatar ? (
+                  <img
+                    src={driveAcct.avatar}
+                    alt={driveAcct.name || "Google Drive"}
+                    referrerPolicy="no-referrer"
+                    className="h-12 w-12 shrink-0 rounded-full border border-line object-cover"
+                  />
+                ) : (
+                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-line bg-bg">
+                    <GD s={22} />
+                  </div>
+                )}
+
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h2 className="truncate text-base font-medium text-ink">Google Drive</h2>
+                    <Badge s={user.drive ? "connected" : "disconnected"} />
+                  </div>
+
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-mute">
+                    {user.drive ? (
+                      <>
+                        {driveAcct?.name && <span className="text-ink/90">{driveAcct.name}</span>}
+                        {driveAcct?.email && <span className="font-mono">{driveAcct.email}</span>}
+                        {!driveAcct && <span>Read-only video access authorized</span>}
+                      </>
+                    ) : (
+                      <span>
+                        Connect Google Drive independently from YouTube to schedule videos directly from Drive without using server storage.
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {user.drive ? (
+                  <>
+                    <a href="/connect/drive" className="btn-secondary btn-sm">
+                      Switch account
+                    </a>
+                    <button
+                      type="button"
+                      disabled={busyPlatform === "drive"}
+                      onClick={() => handleDisconnect("drive", "Google Drive")}
+                      className="btn-ghost btn-sm hover:border-bad/40 hover:text-bad"
+                    >
+                      {busyPlatform === "drive" && <Loader2 size={13} className="animate-spin" />}
+                      Disconnect
+                    </button>
+                  </>
+                ) : (
+                  <a href="/connect/drive" className="btn btn-sm w-full sm:w-auto">
+                    Connect Google Drive
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {user.drive && (
+              <div className="grid grid-cols-2 divide-y divide-line border-t border-line bg-bg/40 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                <div className="px-5 py-3.5">
+                  <div className="text-[11px] text-mute">Google account</div>
+                  <div className="mt-1 truncate font-mono text-xs text-ink">
+                    {driveAcct?.email || driveAcct?.name || "Connected"}
+                  </div>
+                </div>
+                <div className="border-l border-line px-5 py-3.5 sm:border-l-0">
+                  <div className="text-[11px] text-mute">Drive storage</div>
+                  <div className="mt-1 font-mono text-sm font-medium text-ink">
+                    {driveAcct?.storage_used != null
+                      ? driveAcct.storage_limit
+                        ? `${fmtStorage(driveAcct.storage_used)} / ${fmtStorage(driveAcct.storage_limit)}`
+                        : fmtStorage(driveAcct.storage_used)
+                      : "—"}
+                  </div>
+                </div>
+                <div className="col-span-2 px-5 py-3.5 sm:col-span-1">
+                  <div className="text-[11px] text-mute">Server storage</div>
+                  <div className="mt-1 text-xs font-medium text-ok">Fetched at publish time</div>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
       </div>
 
       <p className="mt-4 text-xs leading-relaxed text-subtle">
-        Requires a YouTube channel (YouTube Data API v3 &amp; Google Drive API), admin access to a Facebook
-        Page (with a linked Instagram Business or Creator account for Instagram Reels), or a TikTok account
-        connected via the TikTok Content Posting API.
+        YouTube channels and Google Drive are connected independently—adding YouTube channels from other Google
+        accounts will never replace your connected Google Drive.
       </p>
     </div>
   );

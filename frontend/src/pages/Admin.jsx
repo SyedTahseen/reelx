@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { useApp } from "../ctx.js";
-import { Badge, FB, fmt, IG, Logo, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
+import { Badge, FB, fmt, GD, IG, Logo, Plats, relTime, TT, VideoTile, YT } from "../ui.jsx";
 
 function ModalFrame({ title, subtitle, onClose, children }) {
   useEffect(() => {
@@ -253,6 +253,8 @@ function UserRow({ u, onRefresh, onResetPassword }) {
     const label =
       platform === "youtube"
         ? "YouTube"
+        : platform === "drive"
+        ? "Google Drive"
         : platform === "facebook"
         ? "Facebook"
         : platform === "instagram"
@@ -329,7 +331,7 @@ function UserRow({ u, onRefresh, onResetPassword }) {
           </span>
         </div>
 
-        {(u.youtube || u.facebook || u.instagram || u.tiktok) && (
+        {(u.youtube || u.drive || u.facebook || u.instagram || u.tiktok) && (
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             {u.youtube && (
               <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-bg px-2 py-1 text-xs text-mute">
@@ -404,6 +406,28 @@ function UserRow({ u, onRefresh, onResetPassword }) {
                   className="ml-0.5 rounded p-0.5 text-subtle transition-colors hover:text-bad"
                 >
                   {busy === "dc:tiktok" ? (
+                    <Loader2 size={11} className="animate-spin" />
+                  ) : (
+                    <Unlink size={11} />
+                  )}
+                </button>
+              </span>
+            )}
+            {u.drive && (
+              <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-bg px-2 py-1 text-xs text-mute">
+                <GD s={13} />
+                <span className="max-w-[180px] truncate text-ink/90">
+                  {u.drive_account?.email || u.drive_account?.name || "Google Drive"}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => handleDisconnect("drive")}
+                  title={`Disconnect Google Drive for ${u.username}`}
+                  aria-label={`Disconnect Google Drive for ${u.username}`}
+                  className="ml-0.5 rounded p-0.5 text-subtle transition-colors hover:text-bad"
+                >
+                  {busy === "dc:drive" ? (
                     <Loader2 size={11} className="animate-spin" />
                   ) : (
                     <Unlink size={11} />

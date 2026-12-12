@@ -311,10 +311,12 @@ export function PrivacyPolicy() {
       <Section id="retention" title="6. Storage, Retention &amp; Deletion">
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            <strong className="font-medium text-ink">Temporary Video Files:</strong> Uploaded or Drive-imported
-            video files are stored temporarily on the Postiva server strictly until your scheduled publish
-            completes. Once a post succeeds across all chosen destinations, the video file is automatically
-            deleted from server disk. Deleting a scheduled video also deletes its file immediately.
+            <strong className="font-medium text-ink">Temporary Video Files:</strong> Locally uploaded video
+            files are stored temporarily on the Postiva server strictly until your scheduled publish completes,
+            then automatically deleted from server disk. Videos selected from Google Drive are not stored on
+            server disk while scheduled—they are fetched temporarily only at publish time and deleted
+            immediately once publishing finishes. Deleting a scheduled video also removes any stored file
+            immediately.
           </li>
           <li>
             <strong className="font-medium text-ink">OAuth Tokens:</strong> Access and refresh tokens are

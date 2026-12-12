@@ -757,7 +757,7 @@ export default function EditVideoModal({ post, onClose, onSaved }) {
               {busy ? (
                 <>
                   <Loader2 size={14} className="animate-spin" />
-                  {replaceMode === "drive" ? "Importing from Drive…" : "Saving…"}
+                  {replaceMode === "drive" ? "Verifying Drive file…" : "Saving…"}
                 </>
               ) : (
                 "Save changes"

@@ -35,12 +35,12 @@ MIME_TO_EXT = {
     "video/webm": ".webm",
     "video/x-m4v": ".m4v",
 }
-GOOGLE_SCOPES = [
+YT_SCOPES = [
     "https://www.googleapis.com/auth/youtube.upload",
     "https://www.googleapis.com/auth/youtube.readonly",
-    "https://www.googleapis.com/auth/drive.readonly",
 ]
 DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.readonly"
+DRIVE_SCOPES = [DRIVE_SCOPE]
 YT_READ_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 FB_API = "v21.0"
 IG_SCOPES = "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement"
@@ -82,8 +82,19 @@ def now_utc():
 
 
 def ensure_user_migration():
-    """Migrate legacy users created before approval gating to approved status."""
+    """Migrate legacy users created before approval gating and decouple legacy Drive tokens."""
     users.update_many({"status": {"$exists": False}}, {"$set": {"status": "approved"}})
+    # Decouple legacy Google Drive tokens that were previously stored inside YouTube channels
+    for u in users.find({"drive_token": {"$in": [None, ""]}, "drive_disconnected": {"$ne": True}}):
+        tok = None
+        for ch in (u.get("yt_channels") or []):
+            if ch and ch.get("google_token") and DRIVE_SCOPE in scopes_from_token_json(ch.get("google_token")):
+                tok = ch["google_token"]
+                break
+        if not tok and u.get("google_token") and DRIVE_SCOPE in scopes_from_token_json(u.get("google_token")):
+            tok = u["google_token"]
+        if tok:
+            users.update_one({"_id": u["_id"]}, {"$set": {"drive_token": tok, "drive_disconnected": False}})
 
 
 ensure_user_migration()
@@ -241,17 +252,65 @@ def google_creds(u, channel_id=None, strict=False):
     return creds
 
 
-def google_drive_creds(u):
+def find_legacy_drive_token(u):
+    if u.get("drive_disconnected"):
+        return None
     chs = user_yt_channels(u)
     if not chs:
         return None
     default_entry = get_yt_channel_entry(u)
     if default_entry and DRIVE_SCOPE in scopes_from_token_json(default_entry.get("google_token")):
-        return google_creds(u, channel_id=default_entry["id"])
+        return default_entry["google_token"]
     for c in chs:
         if DRIVE_SCOPE in scopes_from_token_json(c.get("google_token")):
-            return google_creds(u, channel_id=c["id"])
+            return c["google_token"]
     return None
+
+
+def has_drive_connection(u):
+    return bool(u.get("drive_token")) or bool(find_legacy_drive_token(u))
+
+
+def google_drive_creds(u):
+    tok = u.get("drive_token")
+    if not tok:
+        tok = find_legacy_drive_token(u)
+        if tok and u.get("_id"):
+            users.update_one({"_id": u["_id"]}, {"$set": {"drive_token": tok, "drive_disconnected": False}})
+            u["drive_token"] = tok
+            u["drive_disconnected"] = False
+    if not tok or DRIVE_SCOPE not in scopes_from_token_json(tok):
+        return None
+    creds = Credentials.from_authorized_user_info(json.loads(tok))
+    if creds.expired and creds.refresh_token:
+        creds.refresh(GoogleRequest())
+        new_tok = creds.to_json()
+        if u.get("_id"):
+            users.update_one({"_id": u["_id"]}, {"$set": {"drive_token": new_tok}})
+        u["drive_token"] = new_tok
+    return creds
+
+
+def fetch_drive_account(creds):
+    try:
+        drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+        about = drive.about().get(
+            fields="user(displayName,emailAddress,photoLink),storageQuota(limit,usage,usageInDrive)"
+        ).execute()
+        uinfo = about.get("user") or {}
+        quota = about.get("storageQuota") or {}
+        limit_raw = quota.get("limit")
+        usage_raw = quota.get("usage")
+        return {
+            "name": uinfo.get("displayName") or uinfo.get("emailAddress") or "Google Drive",
+            "email": uinfo.get("emailAddress") or "",
+            "avatar": uinfo.get("photoLink"),
+            "storage_used": int(usage_raw) if usage_raw is not None else None,
+            "storage_limit": int(limit_raw) if limit_raw else None,
+            "synced_at": now_utc(),
+        }
+    except Exception:
+        return None
 
 
 def fetch_youtube_channel(creds):
@@ -646,15 +705,14 @@ def extract_drive_file_id(raw):
     return None
 
 
-def download_drive_video(u, file_id_or_url):
+def inspect_drive_video(u, file_id_or_url):
+    """Validate access and video metadata in Google Drive without downloading to server disk."""
     file_id = extract_drive_file_id(file_id_or_url)
     if not file_id:
         raise ValueError("Enter a valid Google Drive file ID or share link.")
-    if not user_yt_channels(u):
-        raise ValueError("Connect Google first to import videos from Google Drive.")
     creds = google_drive_creds(u)
     if not creds:
-        raise ValueError("Reconnect Google on the Accounts page to grant Google Drive read access.")
+        raise ValueError("Connect Google Drive on the Accounts page first.")
 
     drive = build("drive", "v3", credentials=creds, cache_discovery=False)
     try:
@@ -682,10 +740,24 @@ def download_drive_video(u, file_id_or_url):
     if size > MAX_VIDEO_BYTES:
         raise ValueError("Google Drive video exceeds the 4 GB limit.")
 
-    saved_name = uuid.uuid4().hex + ext
+    return {
+        "file_id": file_id,
+        "name": orig_name,
+        "ext": ext,
+        "mime_type": mime,
+        "size": size,
+    }
+
+
+def download_drive_video_to_disk(u, file_id_or_url):
+    """Download a Google Drive video into a temporary file on disk right before publishing."""
+    info = inspect_drive_video(u, file_id_or_url)
+    creds = google_drive_creds(u)
+    drive = build("drive", "v3", credentials=creds, cache_discovery=False)
+    saved_name = "tmp_drive_" + uuid.uuid4().hex + info["ext"]
     dest = os.path.join(UPLOADS, saved_name)
     try:
-        dl_req = drive.files().get_media(fileId=file_id, supportsAllDrives=True)
+        dl_req = drive.files().get_media(fileId=info["file_id"], supportsAllDrives=True)
         with io.FileIO(dest, "wb") as fh:
             downloader = MediaIoBaseDownload(fh, dl_req, chunksize=16 * 1024 * 1024)
             done = False
@@ -699,7 +771,7 @@ def download_drive_video(u, file_id_or_url):
         except OSError:
             pass
         raise
-    return saved_name, orig_name
+    return saved_name, info["name"]
 
 
 # ---------- accounts & auth guards ----------
@@ -779,7 +851,8 @@ def user_json(u):
         "created_at": u.get("created_at"),
         "last_login_at": u.get("last_login_at"),
         "youtube": bool(yt_entries),
-        "drive": any(c.get("drive") for c in yt_entries),
+        "drive": has_drive_connection(u),
+        "drive_account": u.get("drive_account") if has_drive_connection(u) else None,
         "yt_read": any(c.get("yt_read") for c in yt_entries),
         "yt_channel": public_yt_channel(active_yt) if active_yt else None,
         "yt_default_channel_id": active_yt["id"] if active_yt else None,
@@ -843,7 +916,8 @@ def post_json(p, owner_username=None):
         "status": p["status"],
         "results": p.get("results") or {},
         "source": p.get("source", "upload"),
-        "original_name": p.get("original_name") or p.get("filename", ""),
+        "drive_file_id": p.get("drive_file_id"),
+        "original_name": p.get("original_name") or p.get("filename") or "",
         "tiktok_privacy": p.get("tiktok_privacy", "PUBLIC_TO_EVERYONE"),
         "ig_share_to_feed": bool(p.get("ig_share_to_feed", True)),
         "yt_targets": yt_targets,
@@ -921,6 +995,15 @@ def api_refresh_accounts():
         if fresh_ig:
             updates["ig_accounts"] = fresh_ig
 
+    if has_drive_connection(u):
+        try:
+            d_creds = google_drive_creds(u)
+            d_info = fetch_drive_account(d_creds) if d_creds else None
+            if d_info:
+                updates["drive_account"] = d_info
+        except Exception:
+            pass
+
     if u.get("tiktok_token"):
         tt = fetch_tiktok_profile(u)
         if tt:
@@ -981,6 +1064,9 @@ def api_register():
             "yt_channel": None,
             "yt_channels": [],
             "yt_default_channel_id": None,
+            "drive_token": None,
+            "drive_account": None,
+            "drive_disconnected": False,
             "fb_page_id": None,
             "fb_page_name": None,
             "fb_page_token": None,
@@ -1135,6 +1221,7 @@ def api_new_post():
     if dest_err:
         return err(dest_err)
 
+    drive_file_id = None
     if f and f.filename:
         ext = os.path.splitext(f.filename)[1].lower()
         if ext not in VIDEO_EXT:
@@ -1145,19 +1232,23 @@ def api_new_post():
         source = "upload"
     elif drive_ref:
         try:
-            name, orig_name = download_drive_video(u, drive_ref)
+            info = inspect_drive_video(u, drive_ref)
+            name = None
+            orig_name = info["name"]
+            drive_file_id = info["file_id"]
             source = "drive"
         except ValueError as e:
             return err(str(e))
         except Exception as e:
-            return err(f"Google Drive import failed: {str(e)[:200]}")
+            return err(f"Google Drive check failed: {str(e)[:200]}")
     else:
-        return err("Choose a video file or import one from Google Drive.")
+        return err("Choose a video file or select one from Google Drive.")
 
     r = posts.insert_one({
         "user_id": session["uid"],
         "filename": name,
         "original_name": orig_name,
+        "drive_file_id": drive_file_id,
         "source": source,
         "title": title[:100],
         "description": description,
@@ -1293,6 +1384,7 @@ def api_update_post(pid):
         updates["ig_share_to_feed"] = parse_bool_flag(ig_share_raw, default=True)
 
     old_filename = None
+    video_replaced = False
     if new_file and new_file.filename:
         ext = os.path.splitext(new_file.filename)[1].lower()
         if ext not in VIDEO_EXT:
@@ -1302,20 +1394,24 @@ def api_update_post(pid):
         old_filename = p.get("filename")
         updates["filename"] = saved_name
         updates["original_name"] = new_file.filename
+        updates["drive_file_id"] = None
         updates["source"] = "upload"
+        video_replaced = True
     elif drive_ref:
         try:
-            saved_name, orig_name = download_drive_video(u, drive_ref)
+            info = inspect_drive_video(u, drive_ref)
         except ValueError as e:
             return err(str(e))
         except Exception as e:
-            return err(f"Google Drive import failed: {str(e)[:200]}")
+            return err(f"Google Drive check failed: {str(e)[:200]}")
         old_filename = p.get("filename")
-        updates["filename"] = saved_name
-        updates["original_name"] = orig_name
+        updates["filename"] = None
+        updates["original_name"] = info["name"]
+        updates["drive_file_id"] = info["file_id"]
         updates["source"] = "drive"
+        video_replaced = True
 
-    if p["status"] == "failed" and (old_filename or publish_raw):
+    if p["status"] == "failed" and (video_replaced or publish_raw):
         updates["status"] = "scheduled"
 
     updated = posts.find_one_and_update(
@@ -1343,10 +1439,11 @@ def api_delete_post(pid):
         return err("Not found.", 404)
     if p["status"] == "posting":
         return err("This video is uploading right now.")
-    try:
-        os.remove(os.path.join(UPLOADS, p["filename"]))
-    except OSError:
-        pass
+    if p.get("filename"):
+        try:
+            os.remove(os.path.join(UPLOADS, p["filename"]))
+        except OSError:
+            pass
     posts.delete_one({"_id": p["_id"]})
     return jsonify(ok=True)
 
@@ -1354,11 +1451,16 @@ def api_delete_post(pid):
 @app.post("/api/posts/<pid>/retry")
 @approved_required
 def api_retry_post(pid):
+    u = me()
     p = own_post(pid)
     if not p or p["status"] != "failed":
         return err("Nothing to retry.", 404)
-    if not os.path.exists(os.path.join(UPLOADS, p["filename"])):
-        return err("The video file is gone (the server restarted). Edit this video to attach a new file, or delete it.")
+    if p.get("source") == "drive" and p.get("drive_file_id"):
+        if not google_drive_creds(u):
+            return err("Connect Google Drive on the Accounts page before retrying this video.")
+    else:
+        if not p.get("filename") or not os.path.exists(os.path.join(UPLOADS, p["filename"])):
+            return err("The video file is gone (the server restarted). Edit this video to attach a new file, or delete it.")
     posts.update_one({"_id": p["_id"]}, {"$set": {"status": "scheduled"}})
     return jsonify(ok=True)
 
@@ -1432,6 +1534,7 @@ def api_admin_overview():
         "approved_users": sum(1 for u in users_out if u["status"] == "approved"),
         "suspended_users": sum(1 for u in users_out if u["status"] == "suspended"),
         "connected_youtube": sum(1 for u in users_out if u["youtube"]),
+        "connected_drive": sum(1 for u in users_out if u["drive"]),
         "connected_facebook": sum(1 for u in users_out if u["facebook"]),
         "connected_instagram": sum(1 for u in users_out if u["instagram"]),
         "connected_tiktok": sum(1 for u in users_out if u["tiktok"]),
@@ -1469,6 +1572,9 @@ def api_admin_create_user():
             "yt_channel": None,
             "yt_channels": [],
             "yt_default_channel_id": None,
+            "drive_token": None,
+            "drive_account": None,
+            "drive_disconnected": False,
             "fb_page_id": None,
             "fb_page_name": None,
             "fb_page_token": None,
@@ -1544,10 +1650,11 @@ def api_admin_delete_user(uid):
         return err("Wait for this user's active upload to finish before deleting.")
 
     for p in user_posts:
-        try:
-            os.remove(os.path.join(UPLOADS, p["filename"]))
-        except OSError:
-            pass
+        if p.get("filename"):
+            try:
+                os.remove(os.path.join(UPLOADS, p["filename"]))
+            except OSError:
+                pass
     posts.delete_many({"user_id": uid})
     users.delete_one({"_id": oid})
     return jsonify(ok=True)
@@ -1562,6 +1669,7 @@ def api_admin_disconnect_user_platform(uid, platform):
         return err("User not found.", 404)
     fields = {
         "youtube": {"google_token": None, "yt_channel": None, "yt_channels": [], "yt_default_channel_id": None},
+        "drive": {"drive_token": None, "drive_account": None, "drive_disconnected": True},
         "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None, "fb_pages": [], "fb_user_token": None},
         "instagram": {"ig_accounts": [], "ig_user_token": None},
         "tiktok": {"tiktok_token": None, "tiktok_profile": None},
@@ -1590,10 +1698,11 @@ def api_admin_delete_post(pid):
         return err("Not found.", 404)
     if p["status"] == "posting":
         return err("This video is uploading right now.")
-    try:
-        os.remove(os.path.join(UPLOADS, p["filename"]))
-    except OSError:
-        pass
+    if p.get("filename"):
+        try:
+            os.remove(os.path.join(UPLOADS, p["filename"]))
+        except OSError:
+            pass
     posts.delete_one({"_id": oid})
     return jsonify(ok=True)
 
@@ -1608,8 +1717,13 @@ def api_admin_retry_post(pid):
     p = posts.find_one({"_id": oid})
     if not p or p["status"] != "failed":
         return err("Nothing to retry.", 404)
-    if not os.path.exists(os.path.join(UPLOADS, p["filename"])):
-        return err("The video file is missing on disk.")
+    if p.get("source") == "drive" and p.get("drive_file_id"):
+        owner = users.find_one({"_id": ObjectId(p["user_id"])}) or {}
+        if not google_drive_creds(owner):
+            return err("The user's Google Drive account is not connected.")
+    else:
+        if not p.get("filename") or not os.path.exists(os.path.join(UPLOADS, p["filename"])):
+            return err("The video file is missing on disk.")
     posts.update_one({"_id": oid}, {"$set": {"status": "scheduled"}})
     return jsonify(ok=True)
 
@@ -1619,11 +1733,9 @@ def api_admin_retry_post(pid):
 @approved_required
 def api_drive_files():
     u = me()
-    if not user_yt_channels(u):
-        return err("Connect Google first.", 403)
     creds = google_drive_creds(u)
     if not creds:
-        return err("Reconnect Google to enable Google Drive access.", 403)
+        return err("Connect Google Drive on the Accounts page first.", 403)
 
     q_search = (request.args.get("q") or "").strip().replace("\\", "\\\\").replace("'", "\\'")
     page_token = request.args.get("page_token") or None
@@ -1662,39 +1774,79 @@ def api_drive_files():
         return err(f"Could not list Google Drive videos: {str(e)[:200]}", 502)
 
 
-# ---------- Google / YouTube ----------
-def gflow():
+# ---------- Google (YouTube & Google Drive — independent OAuth flows) ----------
+def gflow(scopes=None):
     cfg = {"web": {"client_id": E("GOOGLE_CLIENT_ID"), "client_secret": E("GOOGLE_CLIENT_SECRET"),
                    "auth_uri": "https://accounts.google.com/o/oauth2/auth",
                    "token_uri": "https://oauth2.googleapis.com/token"}}
-    return Flow.from_client_config(cfg, scopes=GOOGLE_SCOPES,
+    return Flow.from_client_config(cfg, scopes=scopes or YT_SCOPES,
                                    redirect_uri=BASE + "/google/callback")
 
 
 @app.route("/connect/google")
 @page_approved_required
 def connect_google():
-    flow = gflow()
+    flow = gflow(YT_SCOPES)
     url, state = flow.authorization_url(
         access_type="offline",
-        include_granted_scopes="true",
         prompt="select_account consent",
     )
     session["g_state"], session["g_cv"] = state, flow.code_verifier
+    session["g_purpose"] = "youtube"
+    return redirect(url)
+
+
+@app.route("/connect/drive")
+@page_approved_required
+def connect_drive():
+    flow = gflow(DRIVE_SCOPES)
+    url, state = flow.authorization_url(
+        access_type="offline",
+        prompt="select_account consent",
+    )
+    session["g_state"], session["g_cv"] = state, flow.code_verifier
+    session["g_purpose"] = "drive"
     return redirect(url)
 
 
 @app.route("/google/callback")
 @page_approved_required
 def google_callback():
+    purpose = session.pop("g_purpose", "youtube")
     if request.args.get("state") != session.get("g_state") or "error" in request.args:
-        return redirect("/accounts?error=Google+connection+was+cancelled")
-    flow = gflow()
+        label = "Google Drive" if purpose == "drive" else "YouTube"
+        return redirect(f"/accounts?error={requests.utils.quote(label + ' connection was cancelled')}")
+
+    flow = gflow(DRIVE_SCOPES if purpose == "drive" else YT_SCOPES)
     flow.code_verifier = session.get("g_cv")
     flow.fetch_token(authorization_response=BASE + request.full_path)
     creds = flow.credentials
     tok_json = creds.to_json()
     sc = scopes_from_token_json(tok_json)
+    uid = ObjectId(session["uid"])
+
+    if purpose == "drive":
+        if DRIVE_SCOPE not in sc:
+            return redirect("/accounts?error=Google+Drive+read+permission+was+not+granted")
+        drive_acct = fetch_drive_account(creds) or {
+            "name": "Google Drive",
+            "email": "",
+            "avatar": None,
+            "storage_used": None,
+            "storage_limit": None,
+            "synced_at": now_utc(),
+        }
+        users.update_one(
+            {"_id": uid},
+            {"$set": {
+                "drive_token": tok_json,
+                "drive_account": drive_acct,
+                "drive_disconnected": False,
+            }},
+        )
+        return redirect("/accounts?connected=Google+Drive")
+
+    # YouTube channel connection — never overwrites or replaces Google Drive
     ch = fetch_youtube_channel(creds) or {
         "id": "yt_" + uuid.uuid4().hex[:8],
         "title": "YouTube Channel",
@@ -1707,8 +1859,15 @@ def google_callback():
     entry["drive"] = DRIVE_SCOPE in sc
     entry["yt_read"] = YT_READ_SCOPE in sc
 
-    uid = ObjectId(session["uid"])
     u = users.find_one({"_id": uid}) or {}
+    updates = {}
+    # Preserve any legacy Drive token from prior YouTube connection before modifying yt_channels
+    if not u.get("drive_token") and not u.get("drive_disconnected"):
+        legacy_drive = find_legacy_drive_token(u)
+        if legacy_drive:
+            updates["drive_token"] = legacy_drive
+            updates["drive_disconnected"] = False
+
     existing = user_yt_channels(u)
     replaced = False
     for idx, item in enumerate(existing):
@@ -1725,9 +1884,9 @@ def google_callback():
     default_id = u.get("yt_default_channel_id")
     if not default_id or not any(c.get("id") == default_id for c in existing):
         default_id = entry["id"]
-    synced = sync_yt_default_fields(existing, default_id=default_id)
-    users.update_one({"_id": uid}, {"$set": synced})
-    label = entry.get("title") or "YouTube & Google Drive"
+    updates.update(sync_yt_default_fields(existing, default_id=default_id))
+    users.update_one({"_id": uid}, {"$set": updates})
+    label = entry.get("title") or "YouTube"
     return redirect(f"/accounts?connected={requests.utils.quote(label)}")
 
 
@@ -2207,16 +2366,26 @@ def upload_tiktok(u, p):
 @app.post("/api/disconnect/<platform>")
 @approved_required
 def disconnect(platform):
+    uid = ObjectId(session["uid"])
+    u = users.find_one({"_id": uid}) or {}
     fields = {
         "youtube": {"google_token": None, "yt_channel": None, "yt_channels": [], "yt_default_channel_id": None},
+        "drive": {"drive_token": None, "drive_account": None, "drive_disconnected": True},
         "facebook": {"fb_page_id": None, "fb_page_name": None, "fb_page_token": None, "fb_page": None, "fb_pages": [], "fb_user_token": None},
         "instagram": {"ig_accounts": [], "ig_user_token": None},
         "tiktok": {"tiktok_token": None, "tiktok_profile": None},
     }
     if platform not in fields:
         return err("Unknown platform.", 404)
-    users.update_one({"_id": ObjectId(session["uid"])}, {"$set": fields[platform]})
-    return jsonify(user_json(users.find_one({"_id": ObjectId(session["uid"])})))
+    to_set = dict(fields[platform])
+    # Disconnecting YouTube should never accidentally wipe an unmigrated legacy Drive token
+    if platform == "youtube" and not u.get("drive_token") and not u.get("drive_disconnected"):
+        legacy_drive = find_legacy_drive_token(u)
+        if legacy_drive:
+            to_set["drive_token"] = legacy_drive
+            to_set["drive_disconnected"] = False
+    users.update_one({"_id": uid}, {"$set": to_set})
+    return jsonify(user_json(users.find_one({"_id": uid})))
 
 
 # ---------- scheduler ----------
@@ -2293,35 +2462,79 @@ def run_due():
                 }
             posts.update_one({"_id": p["_id"]}, {"$set": {"status": "failed", "results": res}})
             continue
-        for job in jobs:
-            key = job["key"]
-            legacy = job["legacy_key"]
-            if res.get(key, {}).get("ok") or (legacy and res.get(legacy, {}).get("ok")):
-                continue  # already posted on an earlier attempt
-            try:
-                if job["platform"] == "youtube":
-                    link = upload_youtube(u, p, channel_id=job["target_id"])
-                elif job["platform"] == "facebook":
-                    link = upload_facebook(u, p, page_id=job["target_id"])
-                elif job["platform"] == "instagram":
-                    link = upload_instagram(u, p, ig_id=job["target_id"])
-                else:
-                    link = upload_tiktok(u, p)
-                res[key] = {"ok": True, "link": link, "platform": job["platform"], "label": job["label"]}
-            except Exception as e:
-                res[key] = {"ok": False, "error": str(e)[:300], "platform": job["platform"], "label": job["label"]}
-        done = all(
-            res.get(j["key"], {}).get("ok") or (j["legacy_key"] and res.get(j["legacy_key"], {}).get("ok"))
-            for j in jobs
-        )
-        posts.update_one({"_id": p["_id"]},
-                         {"$set": {"status": "done" if done else "failed", "results": res}})
-        if done:
-            try:
-                os.remove(os.path.join(UPLOADS, p["filename"]))
-            except OSError:
-                pass
 
+        # Check if any upload job actually still needs to run
+        pending_jobs = [
+            job for job in jobs
+            if not (res.get(job["key"], {}).get("ok") or (job["legacy_key"] and res.get(job["legacy_key"], {}).get("ok")))
+        ]
+
+        temp_drive_filename = None
+        prep_error = None
+        if pending_jobs:
+            if p.get("source") == "drive" and p.get("drive_file_id"):
+                try:
+                    temp_drive_filename, _ = download_drive_video_to_disk(u, p["drive_file_id"])
+                    p["filename"] = temp_drive_filename
+                except Exception as e:
+                    prep_error = f"Google Drive download failed: {str(e)[:260]}"
+            elif not p.get("filename") or not os.path.exists(os.path.join(UPLOADS, p["filename"])):
+                prep_error = "Video file is missing on server disk. Edit this video to attach a new file."
+
+        if prep_error:
+            for job in pending_jobs:
+                res[job["key"]] = {
+                    "ok": False,
+                    "error": prep_error,
+                    "platform": job["platform"],
+                    "label": job["label"],
+                }
+            posts.update_one({"_id": p["_id"]}, {"$set": {"status": "failed", "results": res}})
+            continue
+
+        try:
+            for job in pending_jobs:
+                key = job["key"]
+                try:
+                    if job["platform"] == "youtube":
+                        link = upload_youtube(u, p, channel_id=job["target_id"])
+                    elif job["platform"] == "facebook":
+                        link = upload_facebook(u, p, page_id=job["target_id"])
+                    elif job["platform"] == "instagram":
+                        link = upload_instagram(u, p, ig_id=job["target_id"])
+                    else:
+                        link = upload_tiktok(u, p)
+                    res[key] = {"ok": True, "link": link, "platform": job["platform"], "label": job["label"]}
+                except Exception as e:
+                    res[key] = {"ok": False, "error": str(e)[:300], "platform": job["platform"], "label": job["label"]}
+            done = all(
+                res.get(j["key"], {}).get("ok") or (j["legacy_key"] and res.get(j["legacy_key"], {}).get("ok"))
+                for j in jobs
+            )
+            posts.update_one({"_id": p["_id"]},
+                             {"$set": {"status": "done" if done else "failed", "results": res}})
+            # For uploaded local files (not on-demand Drive downloads), delete once all destinations succeed
+            if done and not temp_drive_filename and p.get("filename"):
+                try:
+                    os.remove(os.path.join(UPLOADS, p["filename"]))
+                except OSError:
+                    pass
+        finally:
+            # Always delete temporary Drive downloads immediately after publishing finishes
+            if temp_drive_filename:
+                try:
+                    os.remove(os.path.join(UPLOADS, temp_drive_filename))
+                except OSError:
+                    pass
+
+
+# Clean up any leftover temporary Drive downloads from an unexpected server restart
+for _fname in os.listdir(UPLOADS):
+    if _fname.startswith("tmp_drive_"):
+        try:
+            os.remove(os.path.join(UPLOADS, _fname))
+        except OSError:
+            pass
 
 posts.update_many({"status": "posting"}, {"$set": {"status": "scheduled"}})  # recover after a restart
 sched = BackgroundScheduler(daemon=True)
