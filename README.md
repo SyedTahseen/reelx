@@ -1,4 +1,4 @@
-# Reelclock: schedule YouTube + Facebook + Instagram + TikTok videos
+# Postiva: schedule YouTube + Facebook + Instagram + TikTok videos
 
 React + Tailwind front end (`frontend/`), Flask JSON API + scheduler (`app.py`), MongoDB storage.
 The status list refreshes live every 5 seconds, uploads show a progress bar.

@@ -90,7 +90,7 @@ export default function App() {
       <div className="grid min-h-screen place-items-center bg-bg px-6">
         <div className="flex items-center gap-2.5 text-sm font-medium text-mute">
           <Logo s={22} />
-          <span>Reelclock</span>
+          <span>Postiva</span>
         </div>
       </div>
     );

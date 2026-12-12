@@ -42,7 +42,7 @@ export default function PendingAccess() {
         <div className="mx-auto flex h-16 max-w-[1140px] items-center justify-between px-4 sm:px-6 lg:px-10">
           <div className="flex items-center gap-2.5 text-[15px] font-semibold tracking-[-0.01em] text-ink">
             <Logo s={22} />
-            <span>Reelclock</span>
+            <span>Postiva</span>
           </div>
 
           <button
@@ -75,7 +75,7 @@ export default function PendingAccess() {
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-mute">
               {isSuspended
-                ? "Your access to Reelclock has been paused by an administrator. Contact your administrator if you believe this is a mistake."
+                ? "Your access to Postiva has been paused by an administrator. Contact your administrator if you believe this is a mistake."
                 : "Your account is registered and in the approval queue. Once an administrator approves your account, you can connect channels and schedule videos."}
             </p>
           </div>

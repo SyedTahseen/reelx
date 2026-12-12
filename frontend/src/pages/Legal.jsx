@@ -5,7 +5,7 @@ import { api } from "../api.js";
 import { useApp } from "../ctx.js";
 import { Logo } from "../ui.jsx";
 
-const LAST_UPDATED = "December 11, 2026";
+const LAST_UPDATED = "December 12, 2026";
 
 const LEGAL_TABS = [
   { to: "/privacy", label: "Privacy Policy" },
@@ -55,13 +55,13 @@ function Section({ id, title, children }) {
 
 function LegalShell({ pageTitle, eyebrow, title, subtitle, children }) {
   const { user } = useApp();
-  const host = typeof window !== "undefined" ? window.location.host : "reelclock";
+  const host = typeof window !== "undefined" ? window.location.host : "postiva";
 
   useEffect(() => {
-    document.title = `${pageTitle} — Reelclock`;
+    document.title = `${pageTitle} — Postiva`;
     window.scrollTo({ top: 0, behavior: "instant" });
     return () => {
-      document.title = "Reelclock";
+      document.title = "Postiva";
     };
   }, [pageTitle]);
 
@@ -74,7 +74,7 @@ function LegalShell({ pageTitle, eyebrow, title, subtitle, children }) {
             className="flex shrink-0 items-center gap-2.5 text-[15px] font-semibold tracking-[-0.01em] text-ink"
           >
             <Logo s={22} />
-            <span>Reelclock</span>
+            <span>Postiva</span>
           </Link>
 
           <div className="flex items-center gap-3">
@@ -115,7 +115,7 @@ function LegalShell({ pageTitle, eyebrow, title, subtitle, children }) {
             <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-subtle">
               <span>Last updated: {LAST_UPDATED}</span>
               <span>·</span>
-              <span>Service: Reelclock ({host})</span>
+              <span>Service: Postiva ({host})</span>
             </div>
           </div>
 
@@ -125,7 +125,7 @@ function LegalShell({ pageTitle, eyebrow, title, subtitle, children }) {
 
       <footer className="border-t border-line/70">
         <div className="mx-auto flex max-w-[920px] flex-col justify-between gap-3 px-4 py-6 text-xs text-subtle sm:flex-row sm:items-center sm:px-6">
-          <span>Reelclock · Automated video scheduling</span>
+          <span>Postiva · Automated video scheduling</span>
           <div className="flex flex-wrap items-center gap-5">
             <Link to="/privacy" className="transition-colors hover:text-ink">
               Privacy Policy
@@ -148,7 +148,7 @@ function ContactBlock({ supportEmail }) {
   return (
     <p>
       If you have questions about this policy, your connected accounts, or a data request, please contact the
-      Reelclock administrator
+      Postiva administrator
       {supportEmail ? (
         <>
           {" "}
@@ -176,11 +176,11 @@ export function PrivacyPolicy() {
       pageTitle="Privacy Policy"
       eyebrow="Legal"
       title="Privacy Policy"
-      subtitle="How Reelclock collects, uses, stores, and deletes your account data, videos, and connected social media credentials."
+      subtitle="How Postiva collects, uses, stores, and deletes your account data, videos, and connected social media credentials."
     >
       <Section id="overview" title="1. Overview">
         <p>
-          Reelclock (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;the Service&rdquo;) is a video scheduling
+          Postiva (&ldquo;we&rdquo;, &ldquo;our&rdquo;, or &ldquo;the Service&rdquo;) is a video scheduling
           application that allows authorized users to upload videos or import videos from Google Drive and
           publish them on a chosen schedule to their connected YouTube channels, Facebook Pages, Instagram
           Business or Creator accounts, and TikTok accounts.
@@ -196,7 +196,7 @@ export function PrivacyPolicy() {
       <Section id="data-collected" title="2. Information We Collect">
         <ul className="list-disc space-y-2 pl-5">
           <li>
-            <strong className="font-medium text-ink">Reelclock Account Information:</strong> Your chosen
+            <strong className="font-medium text-ink">Postiva Account Information:</strong> Your chosen
             username, a salted cryptographic hash of your password, account approval status, and timestamps of
             account creation and recent sign-in.
           </li>
@@ -224,7 +224,7 @@ export function PrivacyPolicy() {
 
       <Section id="google" title="3. Google API Services (YouTube &amp; Google Drive) — Limited Use Disclosure">
         <p>
-          When you connect Google, Reelclock requests access to the following Google API scopes:
+          When you connect Google, Postiva requests access to the following Google API scopes:
         </p>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>
@@ -233,16 +233,16 @@ export function PrivacyPolicy() {
           </li>
           <li>
             <span className="font-mono text-xs text-ink">youtube.readonly</span> — to display your connected
-            YouTube channel name, handle, avatar, and basic channel statistics inside Reelclock.
+            YouTube channel name, handle, avatar, and basic channel statistics inside Postiva.
           </li>
           <li>
             <span className="font-mono text-xs text-ink">drive.readonly</span> — to list video files in your
             Google Drive when you open the Drive picker and download only the specific video file you choose
-            to schedule. Reelclock never modifies, shares, or deletes files in your Google Drive.
+            to schedule. Postiva never modifies, shares, or deletes files in your Google Drive.
           </li>
         </ul>
         <p className="rounded-lg border border-line bg-bg/70 p-3.5 text-ink/90">
-          Reelclock&apos;s use and transfer to any other app of information received from Google APIs will
+          Postiva&apos;s use and transfer to any other app of information received from Google APIs will
           adhere to the{" "}
           <ExtLink href="https://developers.google.com/terms/api-services-user-data-policy">
             Google API Services User Data Policy
@@ -250,7 +250,7 @@ export function PrivacyPolicy() {
           , including the Limited Use requirements.
         </p>
         <p>
-          You can disconnect Google at any time from the Reelclock Accounts page or revoke Reelclock&apos;s
+          You can disconnect Google at any time from the Postiva Accounts page or revoke Postiva&apos;s
           access directly in your{" "}
           <ExtLink href="https://myaccount.google.com/permissions">Google Account permissions</ExtLink>.
         </p>
@@ -258,7 +258,7 @@ export function PrivacyPolicy() {
 
       <Section id="meta" title="4. Meta Platforms (Facebook Pages &amp; Instagram Reels)">
         <p>
-          When you connect Facebook or Instagram, Reelclock uses Meta&apos;s official Facebook Graph API and
+          When you connect Facebook or Instagram, Postiva uses Meta&apos;s official Facebook Graph API and
           Instagram Graph API with only the permissions needed for your chosen action:
         </p>
         <ul className="list-disc space-y-1.5 pl-5">
@@ -280,7 +280,7 @@ export function PrivacyPolicy() {
           </li>
         </ul>
         <p>
-          You can disconnect Facebook or Instagram at any time in Reelclock&apos;s Accounts page, revoke
+          You can disconnect Facebook or Instagram at any time in Postiva&apos;s Accounts page, revoke
           access in{" "}
           <ExtLink href="https://www.facebook.com/settings?tab=business_tools">
             Facebook Business Integrations
@@ -295,7 +295,7 @@ export function PrivacyPolicy() {
 
       <Section id="tiktok" title="5. TikTok API Services">
         <p>
-          When you connect TikTok, Reelclock uses TikTok Login Kit and the Content Posting API (
+          When you connect TikTok, Postiva uses TikTok Login Kit and the Content Posting API (
           <span className="font-mono text-xs text-ink">user.info.basic, video.publish, video.upload</span>,
           and optionally{" "}
           <span className="font-mono text-xs text-ink">user.info.profile, user.info.stats</span>) solely to
@@ -303,7 +303,7 @@ export function PrivacyPolicy() {
           TikTok Drafts (Inbox) according to the privacy option you choose.
         </p>
         <p>
-          You can disconnect TikTok at any time in Reelclock&apos;s Accounts page or revoke authorization
+          You can disconnect TikTok at any time in Postiva&apos;s Accounts page or revoke authorization
           inside the TikTok app under <em>Settings and privacy &rarr; Security &rarr; Manage app permissions</em>.
         </p>
       </Section>
@@ -312,7 +312,7 @@ export function PrivacyPolicy() {
         <ul className="list-disc space-y-2 pl-5">
           <li>
             <strong className="font-medium text-ink">Temporary Video Files:</strong> Uploaded or Drive-imported
-            video files are stored temporarily on the Reelclock server strictly until your scheduled publish
+            video files are stored temporarily on the Postiva server strictly until your scheduled publish
             completes. Once a post succeeds across all chosen destinations, the video file is automatically
             deleted from server disk. Deleting a scheduled video also deletes its file immediately.
           </li>
@@ -326,14 +326,14 @@ export function PrivacyPolicy() {
             <Link to="/data-deletion" className="text-ink underline decoration-line underline-offset-4 hover:decoration-ink">
               Data Deletion Instructions
             </Link>{" "}
-            to remove all connected platform tokens, scheduled posts, or your entire Reelclock account.
+            to remove all connected platform tokens, scheduled posts, or your entire Postiva account.
           </li>
         </ul>
       </Section>
 
       <Section id="security" title="7. Data Security">
         <p>
-          All traffic to and from Reelclock is protected over HTTPS/TLS in production. Passwords are stored
+          All traffic to and from Postiva is protected over HTTPS/TLS in production. Passwords are stored
           using strong salted hashes, OAuth flows use state parameters (and PKCE where supported), and OAuth
           tokens remain strictly on the server. While no online system can guarantee absolute security, we
           maintain strict access controls and limit access to authorized accounts only.
@@ -360,11 +360,11 @@ export function TermsOfService() {
       pageTitle="Terms of Service"
       eyebrow="Legal"
       title="Terms of Service"
-      subtitle="The terms and conditions governing your use of Reelclock and its third-party publishing integrations."
+      subtitle="The terms and conditions governing your use of Postiva and its third-party publishing integrations."
     >
       <Section id="acceptance" title="1. Acceptance of Terms">
         <p>
-          By accessing or using Reelclock (&ldquo;the Service&rdquo;), you agree to be bound by these Terms
+          By accessing or using Postiva (&ldquo;the Service&rdquo;), you agree to be bound by these Terms
           of Service and our{" "}
           <Link to="/privacy" className="text-ink underline decoration-line underline-offset-4 hover:decoration-ink">
             Privacy Policy
@@ -375,7 +375,7 @@ export function TermsOfService() {
 
       <Section id="service" title="2. Description of the Service">
         <p>
-          Reelclock provides tools for authorized users to upload video files or import videos from Google
+          Postiva provides tools for authorized users to upload video files or import videos from Google
           Drive, organize a publishing calendar, and automatically publish those videos on a schedule to
           connected YouTube channels, Facebook Pages, Instagram Business or Creator accounts, and TikTok
           accounts.
@@ -384,7 +384,7 @@ export function TermsOfService() {
 
       <Section id="accounts" title="3. Accounts &amp; Eligibility">
         <p>
-          New Reelclock accounts may require administrator approval before publishing features are enabled.
+          New Postiva accounts may require administrator approval before publishing features are enabled.
           You are responsible for maintaining the confidentiality of your login credentials and for all
           activity that occurs under your account. You must be legally permitted to enter into these Terms
           and to manage the social media accounts you connect.
@@ -394,10 +394,10 @@ export function TermsOfService() {
       <Section id="content" title="4. User Content &amp; Ownership">
         <p>
           You retain full ownership and intellectual property rights to all videos, titles, descriptions,
-          and other content you upload or schedule through Reelclock.
+          and other content you upload or schedule through Postiva.
         </p>
         <p>
-          By scheduling a video, you grant Reelclock a limited, revocable, non-exclusive license to store
+          By scheduling a video, you grant Postiva a limited, revocable, non-exclusive license to store
           your video temporarily and transmit it via official APIs solely to the third-party platforms and
           destinations you explicitly select.
         </p>
@@ -410,8 +410,8 @@ export function TermsOfService() {
 
       <Section id="third-party" title="5. Third-Party Platform Terms">
         <p>
-          Reelclock integrates with external services via their official APIs. By connecting your accounts
-          and publishing content through Reelclock, you also agree to comply with the applicable terms and
+          Postiva integrates with external services via their official APIs. By connecting your accounts
+          and publishing content through Postiva, you also agree to comply with the applicable terms and
           policies of each connected platform:
         </p>
         <ul className="list-disc space-y-1.5 pl-5">
@@ -430,14 +430,14 @@ export function TermsOfService() {
           </li>
         </ul>
         <p>
-          Reelclock is not affiliated with, endorsed by, or sponsored by Google LLC, YouTube, Meta Platforms,
+          Postiva is not affiliated with, endorsed by, or sponsored by Google LLC, YouTube, Meta Platforms,
           Inc., Instagram, or TikTok. Publishing reliability is subject to each platform&apos;s API
           availability, upload limits, rate limits, and review rules.
         </p>
       </Section>
 
       <Section id="acceptable-use" title="6. Acceptable Use">
-        <p>You agree not to use Reelclock to:</p>
+        <p>You agree not to use Postiva to:</p>
         <ul className="list-disc space-y-1.5 pl-5">
           <li>Publish spam, illegal, deceptive, hateful, abusive, or copyright-infringing media.</li>
           <li>Circumvent platform quotas, rate limits, privacy settings, or API restrictions.</li>
@@ -448,7 +448,7 @@ export function TermsOfService() {
 
       <Section id="termination" title="7. Suspension &amp; Termination">
         <p>
-          You may stop using Reelclock and disconnect your social media accounts at any time. We reserve the
+          You may stop using Postiva and disconnect your social media accounts at any time. We reserve the
           right to suspend or terminate accounts that violate these Terms, abuse third-party APIs, or pose a
           security risk.
         </p>
@@ -459,7 +459,7 @@ export function TermsOfService() {
           The Service is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis without
           warranties of any kind, whether express or implied. We do not guarantee uninterrupted availability
           or that every scheduled publish will succeed if a third-party API experiences downtime, rejects a
-          video format, or revokes a token. To the maximum extent permitted by law, Reelclock shall not be
+          video format, or revokes a token. To the maximum extent permitted by law, Postiva shall not be
           liable for any indirect, incidental, special, or consequential damages arising from your use of
           the Service.
         </p>
@@ -484,15 +484,15 @@ export function DataDeletion() {
       pageTitle="Data Deletion Instructions"
       eyebrow="Legal"
       title="Data Deletion Instructions"
-      subtitle="How to disconnect your social media accounts, remove stored OAuth tokens, and request complete deletion of your Reelclock data."
+      subtitle="How to disconnect your social media accounts, remove stored OAuth tokens, and request complete deletion of your Postiva data."
     >
-      <Section id="disconnect-self" title="1. Disconnect Platforms Immediately Inside Reelclock">
+      <Section id="disconnect-self" title="1. Disconnect Platforms Immediately Inside Postiva">
         <p>
           You can immediately delete your stored OAuth access tokens and cached channel, Page, or profile
           metadata for any platform at any time:
         </p>
         <ol className="list-decimal space-y-1.5 pl-5">
-          <li>Sign in to your Reelclock account.</li>
+          <li>Sign in to your Postiva account.</li>
           <li>
             Open the <strong className="font-medium text-ink">Accounts</strong> page (
             <span className="font-mono text-xs text-ink">/accounts</span>).
@@ -520,7 +520,7 @@ export function DataDeletion() {
 
       <Section id="revoke-platform" title="3. Revoke Access Directly on Third-Party Platforms">
         <p>
-          You may also revoke Reelclock&apos;s authorization directly from each third-party platform&apos;s
+          You may also revoke Postiva&apos;s authorization directly from each third-party platform&apos;s
           security settings:
         </p>
         <ul className="list-disc space-y-1.5 pl-5">
@@ -529,27 +529,27 @@ export function DataDeletion() {
             <ExtLink href="https://www.facebook.com/settings?tab=business_tools">
               Facebook Business Integrations
             </ExtLink>
-            , locate <strong className="font-medium text-ink">Reelclock</strong>, and click{" "}
+            , locate <strong className="font-medium text-ink">Postiva</strong>, and click{" "}
             <em>Remove</em>.
           </li>
           <li>
             <strong className="font-medium text-ink">Google (YouTube &amp; Google Drive):</strong> Visit{" "}
             <ExtLink href="https://myaccount.google.com/permissions">Google Account Permissions</ExtLink>,
-            select <strong className="font-medium text-ink">Reelclock</strong>, and choose{" "}
+            select <strong className="font-medium text-ink">Postiva</strong>, and choose{" "}
             <em>Delete all connections</em>.
           </li>
           <li>
             <strong className="font-medium text-ink">TikTok:</strong> Open the TikTok app, go to{" "}
             <em>Profile &rarr; Menu &rarr; Settings and privacy &rarr; Security &rarr; Manage app permissions</em>
-            , select <strong className="font-medium text-ink">Reelclock</strong>, and tap <em>Remove access</em>.
+            , select <strong className="font-medium text-ink">Postiva</strong>, and tap <em>Remove access</em>.
           </li>
         </ul>
       </Section>
 
-      <Section id="full-account" title="4. Request Full Reelclock Account &amp; Data Deletion">
+      <Section id="full-account" title="4. Request Full Postiva Account &amp; Data Deletion">
         <p>
-          To permanently delete your entire Reelclock user account along with all associated post history,
-          scheduled files, and connected tokens, please contact the administrator with your Reelclock
+          To permanently delete your entire Postiva user account along with all associated post history,
+          scheduled files, and connected tokens, please contact the administrator with your Postiva
           username (and, if applicable, the connected Facebook Page, Instagram handle, YouTube channel, or
           TikTok handle).
         </p>

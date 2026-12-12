@@ -115,7 +115,7 @@ export default function Accounts() {
       <PageHead
         eyebrow="Accounts"
         title="Accounts & channels"
-        sub="Manage your Reelclock account, connected publishing channels, and Google Drive access."
+        sub="Manage your Postiva account, connected publishing channels, and Google Drive access."
       >
         {(user.youtube || user.facebook || user.instagram || user.tiktok) && (
           <button
@@ -160,7 +160,7 @@ export default function Accounts() {
         </div>
       )}
 
-      {/* Reelclock Account Summary Strip */}
+      {/* Postiva Account Summary Strip */}
       <section className="panel mb-6 grid grid-cols-2 divide-y divide-line overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
         <div className="min-w-0 p-4 sm:p-5">
           <div className="text-xs text-mute">Account</div>

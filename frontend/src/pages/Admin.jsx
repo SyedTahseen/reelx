@@ -801,7 +801,7 @@ export default function Admin() {
         <div className="mx-auto flex h-14 max-w-[1040px] items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-2.5 text-[14px] font-semibold tracking-[-0.01em] text-ink">
             <Logo s={20} />
-            <span>Reelclock</span>
+            <span>Postiva</span>
             <span className="rounded border border-line bg-elev px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-mute">
               Admin
             </span>

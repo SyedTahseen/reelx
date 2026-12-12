@@ -36,7 +36,7 @@ export default function Layout() {
               className="flex shrink-0 items-center gap-2.5 text-[15px] font-semibold tracking-[-0.01em] text-ink"
             >
               <Logo s={22} />
-              <span>Reelclock</span>
+              <span>Postiva</span>
             </Link>
 
             <nav className="hidden items-center gap-6 md:flex" aria-label="Primary navigation">
@@ -92,7 +92,7 @@ export default function Layout() {
       <footer className="hidden border-t border-line/70 md:block">
         <div className="mx-auto flex max-w-[1140px] flex-wrap items-center justify-between gap-4 px-6 py-6 text-xs text-subtle lg:px-10">
           <div className="flex items-center gap-2">
-            <span className="font-medium text-mute">Reelclock</span>
+            <span className="font-medium text-mute">Postiva</span>
             <span>·</span>
             <span>Scheduled video publishing for YouTube, Facebook, Instagram, and TikTok</span>
           </div>
